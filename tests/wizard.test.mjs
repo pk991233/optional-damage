@@ -1,3 +1,4 @@
+import "./locale-fixture.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {customRow, quickAdd, escapeWizard} from "../scripts/wizard.mjs";

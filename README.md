@@ -2,6 +2,49 @@
 
 ## 純AI打造
 
+## v0.10.0　多語系與翻譯接口
+
+額外傷害視窗、42 項內建預設、法術位與資源提示、世界與個人設定，以及快捷新增精靈，都跟隨**每位使用者自己的 Foundry 遊戲語言**。在「遊戲設定 → 設定遊戲 → 核心」更改語言後，依提示重新載入。GM 和玩家可以各自選擇不同語言。玩家輸入的自訂名稱會照原樣顯示。
+
+| 遊戲語言 | 內建翻譯 | 完整文字鍵 |
+| --- | --- | --- |
+| 繁體中文 | 繁體中文原文 | [zh-tw.json](scripts/locales/zh-tw.json) |
+| 简体中文 | AI 翻译 | [zh-cn.json](scripts/locales/zh-cn.json) |
+| English | AI translation | [en.json](scripts/locales/en.json) |
+
+同一語言的人工譯文逐條優先。若譯者只改寫「獵人印記」，其他選項仍沿用該語言的內建文字。傷害視窗和設定頁會標示譯文來源。當人工譯文涵蓋整個模組時，標示切換為社群翻譯。若某種語言只有部分社群譯文，且沒有內建語言檔，其餘文字使用英文。所有譯文隨套件載入。
+
+### 提供人工翻譯
+
+在自己的 Foundry 翻譯模組中，以 `module.json` 的 `languages` 宣告語言檔。簡中常用 `cn`，英文使用 `en`，繁中使用 `zh-tw`。從上表的語言檔找到想修改的文字鍵，把它放進自己 JSON 的 `OptionalDamageCommunity` 下即可。保留譯文中的 `{name}`、`{count}` 等參數。以下是只調整一項預設名稱的簡中語言檔。
+
+```json
+{
+  "OptionalDamageCommunity": {
+    "preset": { "name": { "huntersMark": "猎人标记" } }
+  }
+}
+```
+
+翻譯模組也能在入口腳本註冊譯文並署名。這個事件會在 Foundry 載入語系時觸發，請在腳本頂層註冊監聽器。使用者重新載入後會自動套用。
+
+```js
+Hooks.once("optional-damage.translationsReady", i18n => {
+  i18n.registerTranslations("zh-CN", {
+    "preset.name.huntersMark": "猎人标记"
+  }, {author: "譯者姓名"});
+});
+```
+
+進入世界後，巨集可以用 `game.modules.get("optional-damage").api.i18n` 取得同一個接口。
+
+| 方法 | 用途 |
+| --- | --- |
+| `t(key, data?, locale?)` | 取得譯文，並代入指定參數。省略語言時使用目前的遊戲語言。 |
+| `registerTranslations(locale, messages, {author}?)` | 加入部分或全部人工譯文，支援巢狀 JSON 和以點號分隔的文字鍵。 |
+| `translationInfo(key, locale?)` | 查詢原始譯文、語言、來源與已註冊的譯者。來源包含 `community`、`ai`、`original` 和 `missing`。 |
+| `translationCredit(locale?)` | 取得該語言顯示給玩家的翻譯來源標示。 |
+
 # v0.9.6：野蠻攻擊自動辨識與暴徒刺殺
 
 - 若野蠻攻擊的效果已為本次近戰武器重擊加骰，附傷視窗會停用該項並顯示原因。其他能力給予的重擊加值可與野蠻攻擊並用。
@@ -221,9 +264,9 @@
 
 Manifest：https://raw.githubusercontent.com/pk991233/optional-damage/main/module.json
 
-[ZIP 下載](https://raw.githubusercontent.com/pk991233/optional-damage/main/downloads/optional-damage-v0.9.6.zip)
+[ZIP 下載](https://raw.githubusercontent.com/pk991233/optional-damage/main/downloads/optional-damage-v0.10.0.zip)
 
-已安裝者檢查更新至 0.9.4，重新載入世界。手動安裝請建立 Data/modules/optional-damage 資料夾，將 ZIP 內容解壓到該資料夾（module.json 直接位於該資料夾內）。
+已安裝者可在 Foundry 的「附加模組」頁面檢查更新，更新後重新載入世界。手動安裝請建立 `Data/modules/optional-damage` 資料夾，將 ZIP 內容解壓到該資料夾，確認 `module.json` 位於第一層。
 
 ## 預設
 

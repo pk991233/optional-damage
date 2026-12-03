@@ -1,3 +1,4 @@
+import {t} from "./i18n.mjs";
 export function slotHasUses(value, cost = 1) {
   return Number.isInteger(value) && value >= cost;
 }
@@ -8,12 +9,13 @@ export function spellSlots(actor, kind) {
     const data = spells[key];
     const level = key === "pact" ? data?.level : Number(key.slice(5));
     if (!data?.max || !Number.isInteger(level) || level < 1 || level > 9) return [];
-    return [{key, level, value:data.value, label:`${key === "pact" ? "契約位" : "法術位"} ${level} 環（剩餘 ${data.value}/${data.max}）`}];
+    return [{key, level, value:data.value, label:t(key==="pact"?"resource.pactSlot":"resource.spellSlot",{
+      level,remaining:data.value,maximum:data.max})}];
   });
 }
 export function smiteFormula(entry) {
   const slot = entry.slots.find(s => s.key === entry.slotKey);
-  if (!slot) throw new Error("請選擇可用的法術位。");
+  if (!slot) throw new Error(t("resource.selectSlot"));
   return `${slot.level + 1 + (entry.smite === "divine" && entry.specialTarget ? 1 : 0)}d8`;
 }
 export function slotUpdates(actor, rolls) {
@@ -21,16 +23,16 @@ export function slotUpdates(actor, rolls) {
   for (const roll of rolls) {
     const resource = roll.options.optionalDamageSlot;
     if (!resource) continue;
-    if (!actor?.isOwner) throw new Error("沒有修改角色法術位的權限。");
-    if (!["divine","eldritch"].includes(resource.kind)) throw new Error("無效的重斬種類。");
-    if (!actor.items.get(resource.abilityId)) throw new Error("找不到重斬能力，請重新開啟傷害視窗。");
+    if (!actor?.isOwner) throw new Error(t("resource.slotPermission"));
+    if (!["divine","eldritch"].includes(resource.kind)) throw new Error(t("resource.invalidSmite"));
+    if (!actor.items.get(resource.abilityId)) throw new Error(t("resource.missingSmite"));
     const slot = spellSlots(actor, resource.kind).find(s => s.key === resource.key);
-    if (!slot || slot.level !== resource.level) throw new Error("法術位資料已改變，請重新開啟傷害視窗。");
+    if (!slot || slot.level !== resource.level) throw new Error(t("resource.slotChanged"));
     costs.set(slot.key, (costs.get(slot.key) ?? 0) + 1);
   }
   return Object.fromEntries([...costs].map(([key,cost]) => {
     const value = actor.system.spells[key].value;
-    if (!slotHasUses(value, cost)) throw new Error("選擇的法術位數量不足；同時使用兩種重斬需要兩個法術位。");
+    if (!slotHasUses(value, cost)) throw new Error(t("resource.insufficientSlots"));
     return [`system.spells.${key}.value`, value - cost];
   }));
 }

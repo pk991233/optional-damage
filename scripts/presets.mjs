@@ -1,3 +1,4 @@
+import {t} from "./i18n.mjs";
 import {objectMatchesAbility} from "./rules.mjs";
 import {resourceItems, resourceActivities, resourceMatches, bindResource, bindFlurryResource, hitDicePools, hitDiceRequests, applyResourceBinding} from "./resources.mjs";
 // Opt-in damage presets. Conditions and manual costs are displayed to the player.
@@ -185,10 +186,10 @@ export const EXTRA_PRESETS = [
 ];
 export const EXTRA_KEYS = new Set([...EXTRA_PRESETS.map(p=>p[1]),"preset:radiant","preset:inspiration","preset:channeling"]);
 const CLASSES = {
- ranger:["ranger","遊俠","游侠"], rogue:["rogue","遊蕩者","盜賊"], barbarian:["barbarian","野蠻人"], fighter:["fighter","戰士"],
- paladin:["paladin","聖騎士"], monk:["monk","武僧"], cleric:["cleric","牧師"],
- druid:["druid","德魯伊"], artificer:["artificer","奇械師"], warlock:["warlock","契術師"],
- sorcerer:["sorcerer","術士"], wizard:["wizard","法師"], bard:["bard","吟遊詩人"]
+ ranger:["ranger","遊俠","游侠"], rogue:["rogue","遊蕩者","游荡者","盜賊","盗贼"], barbarian:["barbarian","野蠻人","野蛮人"], fighter:["fighter","戰士","战士"],
+ paladin:["paladin","聖騎士","圣骑士"], monk:["monk","武僧"], cleric:["cleric","牧師","牧师"],
+ druid:["druid","德魯伊","德鲁伊"], artificer:["artificer","奇械師","奇械师"], warlock:["warlock","契術師","契术师"],
+ sorcerer:["sorcerer","術士","术士"], wizard:["wizard","法師","法师"], bard:["bard","吟遊詩人","吟游诗人"]
 };
 export function classLevel(actor,key) {
  const cls=resourceItems(actor).find(i=>i.type==="class" &&
@@ -197,44 +198,44 @@ export function classLevel(actor,key) {
  return Number.isInteger(n)&&n>0&&n<=20?n:0;
 }
 const RULES = {
- thug:["rogue",6,"偷襲浴血目標；額外骰為熟練加值的一半，奇數時請依 GM 裁定選擇取整。"],
- assassinate:["rogue",3,"戰鬥第一輪；此次攻擊必須已符合偷襲。"],
- brutal:["barbarian",9,"使用魯莽攻擊、放棄此次優勢且沒有劣勢；每個自己的回合一次。"],
- frenzy:["barbarian",3,"狂暴且使用魯莽攻擊；自己回合首次以力量攻擊命中。"],
- fury:["barbarian",3,"狂暴時，自己回合首次武器或徒手命中。"],
- psionic:["fighter",3,"武器命中30尺內目標；自己回合一次。自動消耗1顆靈能骰。"],
- radiant:["paladin",11,"近戰武器或徒手命中；若角色卡已加入此傷害，請勿重複勾選。"],
- harm:["monk",3,"徒手命中，每回合一次；自動消耗1點氣／集中力；此選項不適用免消耗的疾風連擊版本。"],
- divineStrike:["cleric",7,"確認祝福打擊選的是神聖打擊；武器命中，自己回合一次。"],
- clericPotent:["cleric",7,"確認選的是強力施法；僅牧師戲法，請勿重複既有加值。"],
- pull:["cleric",3,"攻擊或法術傷害未滿血目標；每回合一次。"],
- primal:["druid",7,"確認元素狂怒選的是原初打擊；武器或荒野形態命中，自己回合一次。"],
- druidPotent:["druid",7,"確認選的是強力施法；僅德魯伊戲法，請勿重複既有加值。"],
- lunar:["druid",14,"荒野形態攻擊命中；每回合一次。"],
- jolt:["artificer",9,"魔法武器或鋼鐵守衛命中；每回合一次；自動消耗特性1次。"],
- launcher:["artificer",3,"僅閃電發射器命中；自己回合一次；確認原傷害尚未包含此額外1d6。"],
- savant:["artificer",5,"透過鍊金工具施放符合條件的強酸／火焰／毒素法術；一次傷害骰。"],
- chemical:["artificer",15,"奇械師法術造成強酸／火焰／毒素傷害；自己回合一次。"],
- guided:["artificer",5,"製圖師法術造成傷害，或攻擊命中自己妖火影響的目標；每回合一次。"],
- lifedrinker:["warlock",9,"契約武器命中；每回合一次。額外治療及生命骰消耗另行處理。"],
- soul:["warlock",6,"火焰／光耀法術對一個目標加傷；每回合一次。"],
- grave:["warlock",6,"恐懼形態中，符合條件的攻擊轉為黯蝕後增加一顆傷害骰；每回合一次。原傷害轉換需另行設定。"],
- affinity:["sorcerer",6,"僅與龍族元素親和相符的法術傷害；一次傷害骰。"],
- evocation:["wizard",10,"僅符合強效塑能條件的法師塑能法術；一次傷害骰。"],
- inspiration:[null,0,"僅使用勇氣學院給予的吟遊激勵；選給予者的骰面，並手動消耗持有的1次激勵。"],
- channeling:["bard",6,"使用法術位施放符合條件的吟遊詩人法術；每回合一次。"],
- celestial:[null,0,"天界顯化啟動期間；自己回合一次。變身次數在啟動變身時扣除。"],
- savage:[null,0,"僅近戰武器重擊；選武器的一顆基礎傷害骰，此額外骰不再因重擊翻倍。"],
- charger:[null,0,"攻擊動作中，直線移動至少10尺後立即近戰命中；每回合一次。"],
- gwm:[null,0,"自己回合，以攻擊動作中的重型武器命中；勿重複角色卡既有加值。"],
- spellfire:[null,0,"光耀法術傷害，每回合一次；自動扣除所選生命骰，並持有網站要求的魔焰火花。"],
- fueled:[null,0,"塑能法術傷害，每回合一次；自動扣除所選生命骰。"],
- frost:[null,0,"對束縛目標造成寒冷傷害時使用。"]
+ thug:["rogue",6],
+ assassinate:["rogue",3],
+ brutal:["barbarian",9],
+ frenzy:["barbarian",3],
+ fury:["barbarian",3],
+ psionic:["fighter",3],
+ radiant:["paladin",11],
+ harm:["monk",3],
+ divineStrike:["cleric",7],
+ clericPotent:["cleric",7],
+ pull:["cleric",3],
+ primal:["druid",7],
+ druidPotent:["druid",7],
+ lunar:["druid",14],
+ jolt:["artificer",9],
+ launcher:["artificer",3],
+ savant:["artificer",5],
+ chemical:["artificer",15],
+ guided:["artificer",5],
+ lifedrinker:["warlock",9],
+ soul:["warlock",6],
+ grave:["warlock",6],
+ affinity:["sorcerer",6],
+ evocation:["wizard",10],
+ inspiration:[null,0],
+ channeling:["bard",6],
+ celestial:[null,0],
+ savage:[null,0],
+ charger:[null,0],
+ gwm:[null,0],
+ spellfire:[null,0],
+ fueled:[null,0],
+ frost:[null,0]
 };
 export function resolveExtra(entry,actor,owned,sourceItemId,useStatus) {
  const key=entry.formula.slice(7), rule=RULES[key];
  if(!rule) return [];
- const [cls,min,note]=rule, level=cls?classLevel(actor,cls):0;
+ const [cls,min]=rule, level=cls?classLevel(actor,cls):0;
  if(cls&&level<min) return [];
  const source=resourceItems(actor).find(i=>i.id===sourceItemId);
  const spellOnly=["druidPotent","savant","chemical","soul","affinity","evocation","channeling","spellfire","fueled"];
@@ -243,7 +244,7 @@ export function resolveExtra(entry,actor,owned,sourceItemId,useStatus) {
  if(key==="channeling"&&!(Number(source.system?.level)>0)) return [];
  const prof=Number(actor.system?.attributes?.prof);
  const mod=a=>Number(actor.system?.abilities?.[a]?.mod);
- const e={...entry,presetKey:key,note,consumes:false,sourceItemId:owned[0].id};
+ const e={...entry,presetKey:key,note:t(`preset.note.${key}`),consumes:false,sourceItemId:owned[0].id};
  const choose=(formulas,types=[entry.type])=>{
   e.choices=formulas.flatMap(formula=>types.map(type=>({formula:String(formula),type})));
   e.formula=e.choices[0].formula;e.type=e.choices[0].type;e.choicePending=true;
@@ -294,29 +295,29 @@ export function resolveExtra(entry,actor,owned,sourceItemId,useStatus) {
    formulas.push(ds[a]===ds[b]?"2d"+ds[a]:"1d"+ds[a]+" + 1d"+ds[b]);
   choose(formulas,key==="spellfire"?["radiant"]:["inherit"]);
   e.choices=e.choices.map(choice=>({...choice,resourceRequests:hitDiceRequests(choice.formula)}));
-  e.resourceRequests=[];e.resourceText="請選擇消耗的生命骰；各選項顯示剩餘數量";
+  e.resourceRequests=[];e.resourceText=t("options.chooseHitDice");
   break;
  }
  case "frost":e.formula=prof+"d4";break;
  }
  if(["psionic","harm"].includes(key)) {
-  applyResourceBinding(e,actor,bindResource(actor,owned,key,key==="psionic"?["Psionic Strike","靈能打擊","靈能打擊 Psionic Strike"]:["Hand of Harm","奪命之手","奪命之手 Hand of Harm"]));
+  applyResourceBinding(e,actor,bindResource(actor,owned,key,key==="psionic"?["Psionic Strike","靈能打擊","灵能打击","靈能打擊 Psionic Strike","灵能打击 Psionic Strike"]:["Hand of Harm","奪命之手","夺命之手","奪命之手 Hand of Harm","夺命之手 Hand of Harm"]));
  }
  if(/NaN|undefined/.test(e.formula)||e.choices?.some(c=>/NaN|undefined/.test(c.formula)))
-  e.disabledReason="無法讀取所需的屬性調整值或熟練加值";
- if(owned.length>1)e.disabledReason="找到多個對應特性，請保留唯一對應項目";
+  e.disabledReason=t("options.missingModifier");
+ if(owned.length>1)e.disabledReason=t("options.multipleMatches");
  if(key==="harm"&&level>=11) {
-  const flurryNames=["Flurry of Healing and Harm","flurry-of-healing-and-harm","活殺自在","活殺自在 Flurry of Healing and Harm"];
+  const flurryNames=["Flurry of Healing and Harm","flurry-of-healing-and-harm","活殺自在","活杀自在","活殺自在 Flurry of Healing and Harm","活杀自在 Flurry of Healing and Harm"];
   // The level-11 feature is evidence of the Mercy option even without a separate subclass item.
   const flurries=resourceItems(actor).filter(i=>i.type==="feat"&&
     (resourceMatches(i,flurryNames)||resourceActivities(i).some(a=>resourceMatches(a,flurryNames))));
   if(flurries.length && !flurries.some(i=>i.id===sourceItemId)) {
    const item=flurries[0];
-   const binding=flurries.length>1?{error:"找到多個活殺自在資源，請保留唯一對應項目"}:
+   const binding=flurries.length>1?{error:t("options.multipleFlurryResources")}:
     bindFlurryResource(actor,item,flurryNames);
-   const variant={...e,label:"奪命之手（活殺自在）",presetKey:"harmFlurry",
+   const variant={...e,labelFormat:"options.flurryVariant",presetKey:"harmFlurry",
     sourceItemId:item.id,consumes:false,resourceRequests:[],resourceError:"",resourceText:"",
-    note:"僅符合疾風連擊的奪命之手觸發時使用；不扣氣／集中力，消耗活殺自在 1 次。與普通奪命之手互斥。"};
+    note:t("options.flurryNote")};
    applyResourceBinding(variant,actor,binding);
    return [e,variant];
   }

@@ -1,7 +1,7 @@
 import {objectMatchesAbility} from "./rules.mjs";
 
 const key = "flags.dnd5e.meleeCriticalDamageDice";
-const names = ["Savage Attacks", "凶蠻攻擊", "野蠻攻擊"];
+const names = ["Savage Attacks", "凶蠻攻擊", "野蠻攻擊", "凶蛮攻击", "野蛮攻击"];
 
 function addsCriticalDie(effect) {
   if (effect.active === false || effect.disabled || effect.isSuppressed || effect.parent?.areEffectsSuppressed) return false;

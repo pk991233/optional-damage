@@ -1,3 +1,4 @@
+import {t} from "./i18n.mjs";
 import {normalizedAbilityName, abilityMatches, entriesConflict} from "./rules.mjs";
 import {canSelectEntry} from "./critical.mjs";
 import {resourceItems, resourceActivities, resourceMatches} from "./resources.mjs";
@@ -20,9 +21,61 @@ export const PRESETS = [
   , ...EXTRA_PRESETS
 ];
 export const DEFAULTS = PRESETS.map(p => p.join(" | ")).join("\n");
+// Store and migrate the original factory rows verbatim. Resolve names only for display.
+const fixedFormulaNames = {
+  "獵人印記": "huntersMark", "脆弱詛咒": "hex", "火之燃燒": "firesBurn", "霜之寒冷": "frostsChill"
+};
+const nameKeys = new Map(PRESETS.map(([name, formula]) => [name, fixedFormulaNames[name] ?? formula.replace(/^preset:/, "")]));
+
+export function presetLabel(preset) {
+  return t(`preset.name.${nameKeys.get(preset[0])}`);
+}
+
+export function entryLabel(entry) {
+  const key = entry.origin === "preset" && nameKeys.get(entry.label);
+  const name = key ? t(`preset.name.${key}`) : entry.label;
+  return entry.labelFormat ? t(entry.labelFormat, {name}) : name;
+}
+
+// These aliases apply in every UI language and are never written into the GM's settings.
+const simplifiedAliases = {
+  sneak: ["偷袭骰"],
+  firearm: ["秘法枪械"],
+  thug: ["刺杀", "刺杀 Assassination"],
+  assassinate: ["暗杀"],
+  brutal: ["凶蛮打击"],
+  frenzy: ["狂乱"],
+  psionic: ["灵能打击"],
+  harm: ["夺命之手"],
+  divineStrike: ["神圣打击", "祝福打击"],
+  clericPotent: ["强力施法", "祝福打击"],
+  pull: ["死亡牵引", "生死轮回"],
+  primal: ["原初打击"],
+  druidPotent: ["强力施法"],
+  lunar: ["月之形态"],
+  jolt: ["奥法冲击"],
+  launcher: ["闪电发射器"],
+  savant: ["炼金学者"],
+  chemical: ["化学精通"],
+  guided: ["导引精准"],
+  lifedrinker: ["吸命斩"],
+  grave: ["墓穴之触"],
+  affinity: ["元素亲和"],
+  evocation: ["强效塑能"],
+  celestial: ["天界显化"],
+  savage: ["凶蛮攻击", "野蛮攻击"],
+  charger: ["冲锋者"],
+  gwm: ["巨武器大师"],
+  spellfire: ["魔焰专家"],
+  fueled: ["塑能学派专家"]
+};
+export function presetAliases(preset) {
+  return [...preset[3].split(";"), ...(simplifiedAliases[nameKeys.get(preset[0])] ?? [])];
+}
+
 const PARENT_ALIASES = {
   gloom: ["Dread Ambusher", "dread-ambusher", "恐懼伏擊", "恐惧伏击"],
-  polar: ["Frigid Explorer", "frigid-explorer", "極寒探索者", "寒境探索者"],
+  polar: ["Frigid Explorer", "frigid-explorer", "極寒探索者", "极寒探索者", "寒境探索者"],
   colossus: ["Hunter's Prey", "hunters-prey", "獵殺技藝", "猎杀技艺"]
 };
 export function useStatus(item) {
@@ -30,10 +83,10 @@ export function useStatus(item) {
   const spent = item?.system?.uses?.spent;
   const remaining = Math.max(0, maximum - spent);
   let reason = "";
-  if (!item) reason = "找不到對應特性";
-  else if (!item.isOwner) reason = "沒有修改特性的權限";
-  else if (!Number.isFinite(maximum) || maximum <= 0 || !Number.isInteger(spent) || spent < 0) reason = "請先設定此特性本身的使用次數";
-  else if (remaining < 1) reason = "使用次數不足";
+  if (!item) reason = t("options.missingFeature");
+  else if (!item.isOwner) reason = t("options.cannotEditFeature");
+  else if (!Number.isFinite(maximum) || maximum <= 0 || !Number.isInteger(spent) || spent < 0) reason = t("options.configureUses");
+  else if (remaining < 1) reason = t("options.noUses");
   return {remaining, maximum, reason};
 }
 export const normalizeName = normalizedAbilityName;
@@ -44,7 +97,7 @@ export const isSpecialFormula = formula => specialFormulas.has(formula) || EXTRA
 export function parseAbilityAliases(raw) {
   const aliases = raw.split(/[;；]/).map(name => name.trim()).filter(Boolean);
   if (!aliases.length || aliases.some(alias => !normalizeName(alias))) {
-    throw new Error("能力名稱須包含文字，不能只有標點或分號。");
+    throw new Error(t("options.invalidAliases"));
   }
   return aliases;
 }
@@ -53,11 +106,11 @@ function parseOptionLine(line, types, validate) {
   const fields = line.split("|").map(s => s.trim());
   const [label, formula, type, names] = fields;
   if (fields.length < 3 || fields.length > 4 || !label || !formula || (type !== "inherit" && !Object.hasOwn(types, type))) {
-    throw new Error("格式錯誤：名稱 | 骰式 | 傷害類型 | 能力名稱（分號分隔）");
+    throw new Error(t("options.invalidFormat"));
   }
-  if (!isSpecialFormula(formula) && !validate(formula)) throw new Error(`骰式錯誤：${formula}`);
-  const preset = PRESETS.find(p => normalizeName(label) === normalizeName(p[0])) ?? PRESETS.find(p => matches(label, p[3].split(";")));
-  const aliases = parseAbilityAliases(names || preset?.[3] || label);
+  if (!isSpecialFormula(formula) && !validate(formula)) throw new Error(t("options.invalidFormula",{formula}));
+  const preset = PRESETS.find(p => normalizeName(label) === normalizeName(p[0])) ?? PRESETS.find(p => matches(label, presetAliases(p)));
+  const aliases = preset && (!names || names === preset[3]) ? presetAliases(preset) : parseAbilityAliases(names || label);
   const consumes = PRESETS.slice(3,5).some(p => p === preset || aliases.some(a => matches(a, p[3].split(";"))));
   const smite = ["divine","eldritch"].includes(formula) ? formula : undefined;
   return {label, formula, type, aliases, consumes, smite};
@@ -71,7 +124,7 @@ export function parseOptions(text, types, validate, onInvalid) {
     try {
       options.push(parseOptionLine(line, types, validate));
     } catch (cause) {
-      const error = new Error(`第 ${index + 1} 列${cause.message}`);
+      const error = new Error(t("options.invalidRow",{line:index+1,error:cause.message}));
       if (!onInvalid) throw error;
       onInvalid(error);
     }
@@ -80,12 +133,12 @@ export function parseOptions(text, types, validate, onInvalid) {
 }
 const CLASS_CHOICES = {
   cleric: {
-    classNames: ["Cleric", "牧師"], parent: ["Blessed Strikes", "祝福打擊"],
-    strike: ["Divine Strike", "神聖打擊"], potent: ["Potent Spellcasting", "強力施法", "強力施法（牧師）"]
+    classNames: ["Cleric", "牧師", "牧师"], parent: ["Blessed Strikes", "祝福打擊", "祝福打击"],
+    strike: ["Divine Strike", "神聖打擊", "神圣打击"], potent: ["Potent Spellcasting", "強力施法", "强力施法", "強力施法（牧師）", "强力施法（牧师）"]
   },
   druid: {
-    classNames: ["Druid", "德魯伊"], parent: ["Elemental Fury", "元素狂怒"],
-    strike: ["Primal Strike", "原初打擊"], potent: ["Potent Spellcasting", "強力施法", "強力施法（德魯伊）"]
+    classNames: ["Druid", "德魯伊", "德鲁伊"], parent: ["Elemental Fury", "元素狂怒"],
+    strike: ["Primal Strike", "原初打擊", "原初打击"], potent: ["Potent Spellcasting", "強力施法", "强力施法", "強力施法（德魯伊）", "强力施法（德鲁伊）"]
   }
 };
 const CHOICE_PRESETS = {
@@ -111,8 +164,8 @@ function choiceClass(item, items) {
       resourceMatches(parent, rule.parent))) return key;
   }
   const requirements = String(item.system?.requirements ?? "");
-  const cleric = /\bcleric\b|牧師/i.test(requirements) || matches(item.name, ["牧師", "Cleric"]);
-  const druid = /\bdruid\b|德魯伊/i.test(requirements) || matches(item.name, ["德魯伊", "Druid"]);
+  const cleric = /\bcleric\b|牧[師师]/i.test(requirements) || matches(item.name, CLASS_CHOICES.cleric.classNames);
+  const druid = /\bdruid\b|德[魯鲁]伊/i.test(requirements) || matches(item.name, CLASS_CHOICES.druid.classNames);
   if (cleric !== druid) return cleric ? "cleric" : "druid";
 }
 
@@ -149,10 +202,10 @@ function classChoiceItems(entry, items, source, owned) {
   return items.filter(item => item.type === "class" && resourceMatches(item, rule.classNames));
 }
 
-const LAUNCHER_ACTIVITY = ["Lightning Launcher", "閃電發射器", "Infiltrator", "滲透者", "潛入者"];
+const LAUNCHER_ACTIVITY = ["Lightning Launcher", "閃電發射器", "闪电发射器", "Infiltrator", "滲透者", "渗透者", "潛入者", "潜入者"];
 function launcherSource(item, activity, aliases) {
   if (!item) return [];
-  if (activity && resourceMatches(activity, ["Guardian", "守護者", "Thunder Gauntlets", "雷鳴護手"])) return [];
+  if (activity && resourceMatches(activity, ["Guardian", "守護者", "守护者", "Thunder Gauntlets", "雷鳴護手", "雷鸣护手"])) return [];
   if (resourceMatches(item, aliases) || (activity && resourceMatches(activity, LAUNCHER_ACTIVITY))) return [item];
   // Some callers send only the source item. Keep the manual choice on its own armor.
   return !activity && resourceActivities(item).some(a => resourceMatches(a, LAUNCHER_ACTIVITY)) ? [item] : [];
@@ -212,24 +265,24 @@ export function availableOptions(entries, actor, sourceItemId, sourceActivity) {
       }
       if (kind === "firearm" && source?.type !== "spell") return [];
       const notes = {
-        fey:"武器命中；每個目標每回合一次", gloom:"武器命中；每回合一次；消耗特性 1 次",
-        polar:"武器命中；每個目標每回合一次", colossus:fromParent
-          ? "來源：獵殺技藝；請確認目前選的是巨像屠夫而非滅族者。武器命中且目標生命未滿；每回合一次"
-          : "武器命中且目標生命未滿；每回合一次",
-        firearm:"確認是透過祕法槍械施放的奇械師法術；僅一次傷害骰"
+        fey:t("options.targetOnce"), gloom:t("options.gloomHit"),
+        polar:t("options.targetOnce"), colossus:fromParent
+          ? t("options.colossusParent")
+          : t("options.colossusHit"),
+        firearm:t("options.firearmHit")
       };
       const status = kind === "gloom" ? useStatus(owned[0]) : {};
-      if (kind === "gloom" && fromParent) notes.gloom = `來源：${owned[0].name}；武器命中，每回合一次；消耗該特性 1 次`;
+      if (kind === "gloom" && fromParent) notes.gloom = t("options.gloomParent",{name:owned[0].name});
       return [{...entry, formula, note:notes[kind], consumes:kind === "gloom", sourceItemId:owned[0].id,
         remaining:status.remaining, maximum:status.maximum,
-        disabledReason: ambiguity ? "同名能力無法區分：請設定英文識別碼或確認子職" :
-          owned.length > 1 ? "找到多個對應特性，請保留唯一對應項目" : status.reason}];
+        disabledReason: ambiguity ? t("options.ambiguousSubclass") :
+          owned.length > 1 ? t("options.multipleMatches") : status.reason}];
     }
     if (entry.smite) {
       const slots = spellSlots(actor, entry.smite);
       const slotKey = slots.find(s=>s.value > 0)?.key;
       const result = {...entry, slots, slotKey, abilityId:owned[0].id, specialTarget:false,
-        disabledReason: !actor.isOwner ? "沒有修改角色的權限" : !slotKey ? "沒有可用法術位" : ""};
+        disabledReason: !actor.isOwner ? t("options.cannotEditActor") : !slotKey ? t("options.noSlots") : ""};
       result.formula = slotKey ? smiteFormula(result) : "—";
       return [result];
     }
@@ -237,10 +290,10 @@ export function availableOptions(entries, actor, sourceItemId, sourceActivity) {
       const item = owned[0];
       const status = useStatus(item);
       return [{...entry, sourceItemId: item.id, remaining: status.remaining, maximum: status.maximum,
-        disabledReason: owned.length > 1 ? "找到多個同名特性，請保留唯一對應項目" : status.reason}];
+        disabledReason: owned.length > 1 ? t("options.multipleNamedFeatures") : status.reason}];
     }
     if (entry.origin === "preset" && entry.presetId === normalizeName("獵人印記") && classLevel(actor, "ranger") === 20 &&
-      items.some(item => item.type === "feat" && resourceMatches(item, ["Foe Slayer", "屠滅眾敵", "屠滅眾敵 Foe Slayer"]) &&
+      items.some(item => item.type === "feat" && resourceMatches(item, ["Foe Slayer", "屠滅眾敵", "屠灭众敌", "屠滅眾敵 Foe Slayer", "屠灭众敌 Foe Slayer"]) &&
         !/2014|legacy/i.test(String(item.system?.source?.rules || item.system?.source?.book || "")))) {
       return [{...entry, formula: "1d10"}];
     }
@@ -308,7 +361,7 @@ export function replaceExtras(config, entries, selected) {
         ...(entry.consumes ? {optionalDamageSource: entry.sourceItemId} : {}),
         ...(entry.smite ? {optionalDamageSlot:{kind:entry.smite, key:entry.slotKey,
           level:entry.slots.find(s=>s.key===entry.slotKey).level, abilityId:entry.abilityId}} : {}),
-        type, types: type ? [type] : [], flavor: entry.label,
+        type, types: type ? [type] : [], flavor: entryLabel(entry),
         isCritical: config.isCritical === true,
         ...(entry.requiresCritical ? {optionalDamageCriticalOnly: true} : {}),
         ...(properties ? {properties} : {}),

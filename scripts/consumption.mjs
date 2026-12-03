@@ -1,3 +1,4 @@
+import {t} from "./i18n.mjs";
 import {ID, useStatus} from "./options.mjs";
 import {slotUpdates} from "./smite.mjs";
 import {resourcePlan, resourceRead, resourceItems} from "./resources.mjs";
@@ -16,12 +17,12 @@ export function consumptionWrapper(original,onError=()=>{}) {
     const requests=unpaid.flatMap(r=>r.options.optionalDamageResources??[]).map(r=>({...r}));
     for(const id of ids) {
      const item=resourceItems(actor).find(i=>i.id===id),status=useStatus(item);
-     if(status.reason)throw Error((item?.name??"加傷特性")+"："+status.reason);
+     if(status.reason)throw Error(t("resource.statusError",{label:item?.name??t("resource.extraFeature"),reason:status.reason}));
      requests.push({itemId:id,path:"system.uses.spent",cost:1,label:item.name});
     }
     const plan=resourcePlan(actor,requests),slots=slotUpdates(actor,unpaid);
     for(const [path,value] of Object.entries(slots)) {
-     if(Object.hasOwn(plan.actor,path))throw Error("重複法術位資源設定");
+     if(Object.hasOwn(plan.actor,path))throw Error(t("resource.overlappingSlot"));
      plan.actor[path]=value;
     }
     return plan;
@@ -45,11 +46,11 @@ export function consumptionWrapper(original,onError=()=>{}) {
     }
     if(Object.keys(actorData).length) {
      await actor.update({...actorData});
-     if(records.filter(r=>!r.itemId).some(r=>resourceRead(document(r),r.path)!==r.value))throw Error("資源更新未完成，請檢查角色卡後重試。");
+     if(records.filter(r=>!r.itemId).some(r=>resourceRead(document(r),r.path)!==r.value))throw Error(t("resource.actorUpdateFailed"));
     }
     if(items.size) {
      const changed=await actor.updateEmbeddedDocuments("Item",[...items.values()].map(c=>({...c})));
-     if(changed?.length!==items.size||records.filter(r=>r.itemId).some(r=>resourceRead(document(r),r.path)!==r.value))throw Error("特性次數更新未完成，請檢查角色卡後重試。");
+     if(changed?.length!==items.size||records.filter(r=>r.itemId).some(r=>resourceRead(document(r),r.path)!==r.value))throw Error(t("resource.itemUpdateFailed"));
     }
    };
    try {await write(records);}
@@ -61,7 +62,7 @@ export function consumptionWrapper(original,onError=()=>{}) {
      if(!subset.length)continue;
      try{await write(subset);}catch{failed=true;}
     }
-    if(failed)throw Error("資源扣除失敗且無法完整退還；請 GM 檢查法術位、特性次數與生命骰。");
+    if(failed)throw Error(t("resource.partialRefund"));
     throw error;
    }
    unpaid.forEach(r=>paid.add(r));return result;

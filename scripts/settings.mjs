@@ -1,5 +1,6 @@
+import {t} from "./i18n.mjs";
 import {damageConflictGroup} from "./rules.mjs";
-import {PRESETS, isSpecialFormula, parseOptions, normalizeName} from "./options.mjs";
+import {PRESETS, presetLabel, presetAliases, entryLabel, isSpecialFormula, parseOptions, normalizeName} from "./options.mjs";
 
 export const presetId = p => p[1].startsWith("preset:") ? p[1].slice(7) : normalizeName(p[0]);
 const parts = line => line.split("|").map(s => s.trim());
@@ -13,7 +14,7 @@ function presetCandidates([label, formula, , aliases]) {
     if (byFormula) return [byFormula];
   }
   const ns = names(aliases || label);
-  return PRESETS.filter(p => names(p[3]).some(n => ns.includes(n)));
+  return PRESETS.filter(p => presetAliases(p).some(alias => ns.includes(normalizeName(alias))));
 }
 export function identifyPreset(fields) {
   const matches = presetCandidates(fields);
@@ -111,10 +112,10 @@ export function auditCustom(text, types, validate) {
     if (!line.trim()) continue;
     const fields = parts(line);
     const matches = presetCandidates(fields);
-    if (matches.length) warnings.push("「" + fields[0] + "」會取代預設：" + matches.map(p => p[0]).join("、") + "。");
+    if (matches.length) warnings.push(t("ui.overrides", {label:fields[0], presets:matches.map(p => presetLabel(p)).join(t("ui.presetSeparator"))}));
     const id = matches.length === 1 ? presetId(matches[0]) : undefined;
     const key = settingsEntryKey(id, fields[1], fields[2], fields[3] || fields[0]);
-    if (seen.has(key)) warnings.push("「" + fields[0] + "」有重複列；擲骰時只保留一份。");
+    if (seen.has(key)) warnings.push(t("ui.duplicate", {label:fields[0]}));
     seen.add(key);
   }
   return [...new Set(warnings)];
@@ -125,8 +126,8 @@ export function markExistingDamage(entries,config) {
  return entries.map(e=>{
   // Lightning Launcher is also the base weapon name, not proof of an existing rider.
   if(e.presetKey==="launcher" || e.presetId==="launcher")return e;
-  const aliases=[e.label,...e.aliases].map(normalizeName);
+  const aliases=[e.label,entryLabel(e),...e.aliases].map(normalizeName);
   const found=base.some(r=>r.options?.flavor&&aliases.includes(normalizeName(r.options.flavor)));
-  return found?{...e,disabledReason:"原傷害已標示此能力，避免重複加入。"}:e;
+  return found?{...e,disabledReason:t("ui.alreadyOnRoll")}:e;
  });
 }

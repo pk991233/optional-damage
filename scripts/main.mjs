@@ -1,13 +1,22 @@
 import {resourcePlan, resourceDescription, resourceItems} from "./resources.mjs";
 import {quickAdd} from "./wizard.mjs";
 import {presetId, settingsData, splitLegacy, combinedEntries, auditCustom, dedupeAvailable, markExistingDamage} from "./settings.mjs";
-import {ID, DEFAULTS, PRESETS, parseOptions, replaceExtras, availableOptions, migrateOptions, migrateAncestryAliases, inheritedType} from "./options.mjs";
+import {ID, DEFAULTS, PRESETS, parseOptions, replaceExtras, availableOptions, migrateOptions, migrateAncestryAliases, inheritedType, presetLabel, entryLabel} from "./options.mjs";
+import {damageTypeLabel, loadCatalogs, registerTranslations, t, translationCredit, translationInfo} from "./i18n.mjs";
 
 import {consumptionWrapper} from "./consumption.mjs";
 import {smiteFormula, slotHasUses} from "./smite.mjs";
 import {entriesConflict} from "./rules.mjs";
 import {canSelectEntry, configureSavageDamage, finalizeCriticalExtras} from "./critical.mjs";
 const states = new WeakMap();
+Hooks.once("i18nInit", () => {
+  const i18n = {t, registerTranslations, translationInfo, translationCredit};
+  const module = game.modules.get(ID);
+  module.api = {...module.api, i18n};
+  Handlebars.registerHelper("optionalDamageT", key => t(key));
+  loadCatalogs().catch(error => console.warn(ID, error));
+  Hooks.callAll(ID + ".translationsReady", i18n);
+});
 Hooks.on("dnd5e.postDamageRollConfiguration", finalizeCriticalExtras);
 Hooks.once("ready", () => {
   const cls = CONFIG.Dice.DamageRoll;
@@ -29,7 +38,7 @@ Hooks.once("init", () => {
   class DamageOptionsSettings extends FormApplication {
     static get defaultOptions() {
       return foundry.utils.mergeObject(super.defaultOptions, {
-        id: "optional-damage-settings", title: "額外傷害選項", width: 760,
+        id: "optional-damage-settings", title: t("menu.worldTitle"), width: 760,
         height: 720, closeOnSubmit: false,
         template: `modules/${ID}/templates/settings.hbs`
       });
@@ -40,11 +49,12 @@ Hooks.once("init", () => {
       const custom = this.personal ? (game.user.getFlag(ID, "customEntries") ?? "") : saved.custom;
       return {
         personal:this.personal,
-        presets:PRESETS.map(p=>({id:presetId(p),label:p[0],formula:p[1],type:p[2],enabled:!saved.disabled.includes(presetId(p))})),
+        translationCredit:translationCredit(),
+        presets:PRESETS.map(p=>({id:presetId(p),label:presetLabel(p),formula:p[1],type:p[2],enabled:!saved.disabled.includes(presetId(p))})),
         custom,
         warnings:auditCustom(custom, CONFIG.DND5E.damageTypes, formula => Roll.validate(formula)),
         types: Object.entries(CONFIG.DND5E.damageTypes).map(([code, config]) => ({
-          code, label: game.i18n.localize(config.label)
+          code, label: damageTypeLabel(code, config)
         }))
       };
     }
@@ -60,7 +70,7 @@ Hooks.once("init", () => {
           if(row) {
             const area=root.querySelector('textarea[name="custom"]');
             area.value=[area.value.trimEnd(),row].filter(Boolean).join("\n");
-            ui.notifications.info("已加入清單，請按「儲存」保存。");
+            ui.notifications.info(t("menu.added"));
           }
         } catch(error){ui.notifications.error(error.message);}
         finally{button.disabled=false;}
@@ -73,7 +83,7 @@ Hooks.once("init", () => {
         parseOptions(custom, CONFIG.DND5E.damageTypes, formula => Roll.validate(formula));
         if(this.personal) {
           await game.user.setFlag(ID,"customEntries",custom);
-          ui.notifications.info("個人自訂附傷已儲存。下次開啟傷害視窗時生效。");
+          ui.notifications.info(t("menu.personalSaved"));
           await this.close();
           return;
         }
@@ -81,7 +91,7 @@ Hooks.once("init", () => {
         const saved={version:1,custom,disabled:PRESETS.map(presetId).filter(id=>!checked(id))};
         combinedEntries(saved,CONFIG.DND5E.damageTypes,formula=>Roll.validate(formula));
         await game.settings.set(ID,"separatedEntries",saved);
-        ui.notifications.info("額外傷害選項已儲存。下次開啟傷害視窗時生效。");
+        ui.notifications.info(t("menu.worldSaved"));
         await this.close();
       } catch (error) {
         ui.notifications.error(error.message);
@@ -91,17 +101,19 @@ Hooks.once("init", () => {
   class PersonalDamageSettings extends DamageOptionsSettings {
     get personal() { return true; }
     static get defaultOptions() {
-      return foundry.utils.mergeObject(super.defaultOptions,{id:"optional-damage-personal",title:"我的自訂附傷"});
+      return foundry.utils.mergeObject(super.defaultOptions,{id:"optional-damage-personal",title:t("menu.personalTitle")});
     }
   }
   game.settings.registerMenu(ID,"personalConfigure",{
-    name:"我的自訂附傷",label:"管理個人附傷",icon:"fas fa-user-plus",
-    hint:"玩家可新增自己的附傷；僅在自己操作擲骰時使用，角色仍須持有對應能力。",
+    get name() { return t("menu.personalTitle"); },
+    get label() { return t("menu.personalButton"); }, icon:"fas fa-user-plus",
+    get hint() { return t("menu.personalHint"); },
     type:PersonalDamageSettings,restricted:false
   });
   game.settings.registerMenu(ID, "configure", {
-    name: "額外傷害選項", label: "編輯額外傷害", icon: "fas fa-dice",
-    hint: "設定額外傷害及能力名稱；只顯示目前角色擁有的法術或特性。",
+    get name() { return t("menu.worldTitle"); },
+    get label() { return t("menu.worldButton"); }, icon: "fas fa-dice",
+    get hint() { return t("menu.worldHint"); },
     type: DamageOptionsSettings, restricted: true
   });
 });
@@ -124,10 +136,6 @@ Hooks.on("dnd5e.postBuildDamageRollConfig", (process, config, index, {formData} 
   config.options.type = type;
   config.options.types = type ? [type] : [];
 });
-
-function damageTypeLabel(type) {
-  return type === "inherit" ? "同主要傷害類型" : game.i18n.localize(CONFIG.DND5E.damageTypes[type].label);
-}
 
 function refreshEntries(state, config) {
   const subject = config.subject;
@@ -163,7 +171,7 @@ function refreshEntries(state, config) {
 function resourceRequestsFor(entry, actor) {
   if (!entry.consumes) return entry.resourceRequests ?? [];
   const source = resourceItems(actor).find(item => item.id === entry.sourceItemId);
-  return [{itemId:entry.sourceItemId, path:"system.uses.spent", cost:1, label:source?.name ?? "對應特性"}];
+  return [{itemId:entry.sourceItemId, path:"system.uses.spent", cost:1, label:source?.name ?? t("damage.sourceFeature")}];
 }
 
 function resourceProblem(actor, requests) {
@@ -199,7 +207,7 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
   const panel = document.createElement("fieldset");
   panel.className = "optional-damage-panel";
   const legend = document.createElement("legend");
-  legend.textContent = "額外傷害（本次擲骰）";
+  legend.textContent = t("damage.title");
   panel.append(legend);
   const refreshers = [];
   function sync() {
@@ -243,21 +251,21 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
     panel.append(row);
     if (entry.note || entry.disabledReason) {
       const note = document.createElement("small");
-      note.textContent = entry.disabledReason || [entry.requiresCritical ? "按「重擊」才會套用；按「普通」會略過。" : "", entry.note].filter(Boolean).join(" ");
+      note.textContent = entry.disabledReason || [entry.requiresCritical ? t("damage.criticalOnly") : "", entry.note].filter(Boolean).join(" ");
       panel.append(note);
     }
     let choices, slots, target;
     if (entry.choices) {
       choices = document.createElement("select");
-      choices.setAttribute("aria-label", entry.label + "傷害選項");
+      choices.setAttribute("aria-label", t("damage.choicesFor", {name:entryLabel(entry)}));
       const placeholder = document.createElement("option");
-      placeholder.value = ""; placeholder.textContent = "請選擇傷害類型／骰子";
+      placeholder.value = ""; placeholder.textContent = t("damage.chooseTypeOrDie");
       placeholder.selected = entry.choicePending;
       choices.append(placeholder);
       entry.choices.forEach((choice, index) => {
         const option = document.createElement("option");
         option.value = String(index);
-        option.textContent = choice.formula + " " + damageTypeLabel(choice.type);
+        option.textContent = choice.formula + " " + damageTypeLabel(choice.type, CONFIG.DND5E.damageTypes[choice.type]);
         option.selected = !entry.choicePending && choice.formula === entry.formula && choice.type === entry.type;
         choices.append(option);
       });
@@ -275,7 +283,7 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
     if (entry.smite) {
       const controls = document.createElement("div");
       slots = document.createElement("select");
-      slots.setAttribute("aria-label", entry.label + "消耗的法術位");
+      slots.setAttribute("aria-label", t("damage.slotFor", {name:entryLabel(entry)}));
       for (const slot of entry.slots) {
         const option = document.createElement("option");
         option.value = slot.key; option.selected = slot.key === entry.slotKey;
@@ -296,7 +304,7 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
           entry.specialTarget = !target.disabled && target.checked;
           update();
         });
-        targetLabel.append(target, document.createTextNode("目標為邪魔 Fiend／亡靈 Undead：+1d8"));
+        targetLabel.append(target, document.createTextNode(t("damage.fiendUndead")));
         controls.append(targetLabel);
       }
       panel.append(controls);
@@ -314,7 +322,8 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
         const option = choices.children[index + 1];
         const reason = resourceProblem(state.actor, [...reserved, ...choice.resourceRequests]);
         option.disabled = Boolean(reason);
-        option.textContent = choice.formula + " · " + resourceDescription(state.actor, choice.resourceRequests) + (reason ? "（不可用）" : "");
+        const description = choice.formula + " · " + resourceDescription(state.actor, choice.resourceRequests);
+        option.textContent = reason ? t("damage.unavailable", {description}) : description;
       });
       if (requests.length) error = resourceProblem(state.actor, [...reserved, ...requests]);
       let cost = requests.length ? resourceDescription(state.actor, requests) : entry.resourceText;
@@ -324,10 +333,10 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
           const count = reservedSlots.filter(other => other.slotKey === slot.key).length;
           const option = slots.children[index];
           option.disabled = !slotHasUses(slot.value, count + 1);
-          option.textContent = slot.label + (count ? "，本次已選 " + count + " 個" : "");
-          if (slot.key === entry.slotKey && option.disabled) error = "所選法術位可用數量不足";
+          option.textContent = count ? t("damage.reservedSlots", {slot:slot.label, count}) : slot.label;
+          if (slot.key === entry.slotKey && option.disabled) error = t("damage.insufficientSlots");
         }
-        if (!entry.slotKey) error = "沒有可用法術位";
+        if (!entry.slotKey) error = t("damage.noSlots");
         slots.disabled = Boolean(entry.disabledReason) || !entry.slots.some((_, j) => !slots.children[j].disabled);
         cost = "";
       }
@@ -340,16 +349,19 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
         target.checked = entry.specialTarget;
       }
       if (slots) entry.formula = entry.slotKey ? smiteFormula(entry) : "—";
-      label.textContent = entry.label + "：+ " + entry.formula + " " + damageTypeLabel(entry.type);
-      if (hint) hint.textContent = [cost, error && error !== cost ? error : ""].filter(Boolean).join("；");
+      label.textContent = t("damage.row", {name:entryLabel(entry), formula:entry.formula, type:damageTypeLabel(entry.type, CONFIG.DND5E.damageTypes[entry.type])});
+      if (hint) hint.textContent = cost && error && error !== cost ? t("damage.costError", {cost, error}) : cost || error || "";
       return !input.disabled;
     });
   });
   const changed = sync();
   if (state.entries.length) {
     const hint = document.createElement("small");
-    hint.textContent = "請自行確認觸發條件；已由其他效果加入的傷害，請勿重複勾選。";
+    hint.textContent = t("damage.reminder");
     panel.append(hint);
+    const credit = document.createElement("small");
+    credit.textContent = translationCredit();
+    panel.append(credit);
     if (oldPanel) oldPanel.replaceWith(panel);
     else {
       const anchor = root.querySelector('[data-application-part="configuration"]') ?? app.form ?? root.querySelector("form");

@@ -1,3 +1,4 @@
+import {t} from "./i18n.mjs";
 import {hasAutomaticSavageDamage} from "./savage-effect.mjs";
 import {weaponDamageDie} from "./weapon-die.mjs";
 import {resourceItems} from "./resources.mjs";
@@ -18,7 +19,7 @@ export function configureSavageDamage(entry, config) {
     .find(item => item.type === "feat" && objectMatchesAbility(item, entry.aliases ?? []))?.id;
   const result = {...entry, savageSource: sourceId};
   if (savageDamageHandled(config, sourceId)) {
-    result.disabledReason = "角色已有生效的野蠻攻擊效果，這次重擊由該效果加入武器骰。";
+    result.disabledReason = t("resource.savageAlreadyApplied");
   }
   // Fixed custom overrides keep their own formula. Only the die picker is automatic.
   if (entry.presetKey === "savage" && entry.choices) {
@@ -26,9 +27,9 @@ export function configureSavageDamage(entry, config) {
     if (die) {
       result.formula = die;
       result.choicePending = false;
-      result.note = "已依本次武器傷害選取 " + die + "，僅適用近戰武器重擊。";
+      result.note = t("resource.savageAutoDie",{die});
       delete result.choices;
-    } else result.note = "無法從本次擲骰確認武器骰面，請選一顆武器基礎傷害骰。僅適用近戰武器重擊。";
+    } else result.note = t("resource.savagePickDie");
   }
   return result;
 }

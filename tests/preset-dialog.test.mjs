@@ -1,3 +1,4 @@
+import "./locale-fixture.mjs";
 import {afterEach, test} from "node:test";
 import assert from "node:assert/strict";
 
@@ -42,6 +43,29 @@ async function setupDialog(settings, types) {
  await import(`../scripts/main.mjs?dialogFixture=${++fixtureId}`);
  return hooks;
 }
+
+test("damage dialog renders community labels, an AI fallback and unmodified custom damage",async()=>{
+ const saved="獵人印記 | 1d6 | force\n家傳雷光 | 2d6 | force | Family Spark";
+ const hooks=await setupDialog(saved,{force:{label:"Force"}});
+ game.i18n.lang="en";
+ game.i18n.translations={OptionalDamageCommunity:{
+  damage:{title:"Choose extra damage"},preset:{name:{huntersMark:"Mark of the Hunt"}}
+ }};
+ const actor={items:[{id:"mark",type:"spell",name:"Hunter's Mark"},{id:"spark",type:"feat",name:"Family Spark"}]};
+ const app={config:{subject:{actor},rolls:[{parts:["1d8"],options:{type:"slashing"}}]},rebuild(){},setPosition(){}};
+ const root=new Element("root");
+ hooks.renderDamageRollConfigurationDialog(app,root);
+ const panel=root.children[0], rows=panel.children.filter(child=>child.tag==="label");
+ assert.equal(panel.children[0].textContent,"Choose extra damage");
+ assert.equal(rows.length,2);
+ assert.match(rows[0].children[1].textContent,/Mark of the Hunt.*1d6.*Force/);
+ assert.match(rows[1].children[1].textContent,/家傳雷光.*2d6.*Force/);
+ assert.match(panel.children.at(-1).textContent,/AI/i);
+ rows[0].children[0].checked=true;
+ rows[0].children[0].change();
+ assert.equal(app.config.rolls[1].options.flavor,"Mark of the Hunt");
+ assert.deepEqual(app.config.rolls[1].parts,["1d6"]);
+});
 
 test('preset choice enables checkbox and changes damage without duplicating rolls',async()=>{
  const hooks=await setupDialog('神性狂怒 | preset:fury | radiant | Divine Fury',{radiant:{label:'Radiant'},necrotic:{label:'Necrotic'}});
