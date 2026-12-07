@@ -13,10 +13,9 @@ function find(a,key,spell=false) {
  if(spell&&!a.items.some(i=>i.id==="spell"))a.items.push({id:"spell",name:"Test spell",type:"spell",system:{level:0}});
  return availableOptions(entries,a,spell?"spell":undefined).find(e=>e.presetKey===key);
 }
-test("30 additions, distinct keys and no repeated existing smites or ancestries",()=>{
- assert.equal(PRESETS.length,42);
- assert.equal(new Set(PRESETS.map(p=>p[0])).size,42);
- assert.equal(new Set(PRESETS.slice(12).map(p=>p[1])).size,30);
+test("all preset labels and extended preset formulas are distinct",()=>{
+ assert.equal(new Set(PRESETS.map(p=>p[0])).size,PRESETS.length);
+ assert.equal(new Set(PRESETS.slice(12).map(p=>p[1])).size,PRESETS.slice(12).length);
  assert.equal(PRESETS.filter(p=>p[1]==="eldritch").length,1);
 });
 test("class scaling and minimum levels",()=>{
@@ -75,7 +74,7 @@ test("manual costs and recipient inspiration die choice",()=>{
 });
 test("migration preserves custom rows and empty lists and is idempotent",()=>{
  const old="Custom | 1d6 | cold\nDivine Fury | 3d8 | radiant",next=migrateOptions(old,PRESETS.slice(12));
- assert.equal(next.split("\n").length,31);assert.equal(migrateOptions(next,PRESETS.slice(12)),next);
+ assert.equal(next.split("\n").length,PRESETS.slice(12).length+1);assert.equal(migrateOptions(next,PRESETS.slice(12)),next);
  assert.ok(next.startsWith(old));assert.equal(migrateOptions("",PRESETS.slice(12)),"");
  assert.match(migrateAncestryAliases("霜之寒冷 | 1d6 | cold | Giant Ancestry (Frost)"),/霜之刺骨/);
 });

@@ -1,6 +1,7 @@
 import "./locale-fixture.mjs";
 import {afterEach, test} from "node:test";
 import assert from "node:assert/strict";
+import {consumptionWrapper} from "../scripts/consumption.mjs";
 
 class Element {
  constructor(tag) { this.tag = tag; this.children = []; this.events = {}; }
@@ -155,6 +156,61 @@ test('resource change on rerender clears the checkbox and actual extra roll toge
  assert.equal(after[0].checked,false);assert.equal(after[0].disabled,true);
  assert.equal(app.config.rolls.length,1);
 });
+test("a custom damage slot picker reserves the selected pool without changing its damage formula",async()=>{
+ const saved="閃耀斬 | shining | radiant | Shining Smite\nSigil | 1d4 + 2 | radiant | Sigil | slot";
+ const hooks=await setupDialog(saved,{radiant:{label:"Radiant"}});
+ const sword={id:"sword",type:"weapon",system:{type:{value:"martialM"}}};
+ const actor={isOwner:true,items:[sword,{id:"s",name:"Shining Smite",type:"spell"},{id:"ink",name:"Sigil",type:"feat"}],
+  system:{spells:{spell2:{max:1,value:1},pact:{max:1,value:1,level:4}}}};
+ const subject={type:"attack",item:sword,actor,attack:{type:{value:"melee",classification:"weapon"}}};
+ const config={subject,rolls:[{parts:["1d8"],options:{type:"slashing"}}]};
+ const root=new Element("root");
+ hooks.renderDamageRollConfigurationDialog({config,rebuild(){},setPosition(){}},root);
+ const panel=root.children[0];
+ const [shining,custom]=panel.children.filter(e=>e.tag==="label").map(row=>row.children[0]);
+ const customSlots=panel.children.filter(e=>e.tag==="div")[1].children[0];
+ shining.checked=true;shining.change();
+ assert.ok(custom.disabled);
+ assert.equal(customSlots.disabled,false);
+ customSlots.value="pact";customSlots.change();
+ assert.equal(custom.disabled,false);
+ custom.checked=true;custom.change();
+ assert.deepEqual(config.rolls.slice(1).map(r=>r.parts),[["2d6"],["1d4 + 2"]]);
+ assert.deepEqual(config.rolls.slice(1).map(r=>r.options.optionalDamageSlot.key),["spell2","pact"]);
+ custom.checked=false;custom.change();
+ assert.equal(config.rolls.length,2);
+ assert.equal(actor.system.spells.pact.value,1);
+});
+
+test("choosing a paladin smite replaces the other in either direction and charges only the final choice", async () => {
+ const saved="至聖斬 | divine | radiant | Divine Smite\n閃耀斬 | shining | radiant | Shining Smite";
+ const hooks=await setupDialog(saved,{radiant:{label:"Radiant"}});
+ const sword={id:"sword",type:"weapon",name:"Longsword",system:{type:{value:"martialM"}}};
+ const actor={isOwner:true,uuid:"Actor.Paladin",items:[sword,
+  {id:"d",name:"Divine Smite",type:"spell"}, {id:"s",name:"Shining Smite",type:"spell"}],
+  system:{spells:{spell1:{max:1,value:1},spell2:{max:1,value:1}}},
+  async update(changes){ for(const [path,value] of Object.entries(changes)) this.system.spells[path.split(".")[2]].value=value; }
+ };
+ const subject={type:"attack",item:sword,actor,attack:{type:{value:"melee",classification:"weapon"}},actionType:"mwak"};
+ const config={subject,attackMode:"oneHanded",rolls:[{parts:["1d8"],options:{type:"slashing"}}]};
+ const root=new Element("root");
+ hooks.renderDamageRollConfigurationDialog({config,rebuild(){},setPosition(){}},root);
+ const rows=root.children[0].children.filter(e=>e.tag==="label");
+ assert.equal(rows.length,2);
+ const boxes=rows.map(row=>row.children[0]);
+ for(const [index,expected] of [[0,"divine"],[1,"shining"],[0,"divine"],[1,"shining"]]){
+   const box=boxes[index];
+   assert.equal(box.disabled,false);
+   box.checked=true; box.change();
+   assert.equal(boxes[1-index].checked,false);
+   assert.equal(config.rolls.length,2);
+   assert.equal(config.rolls[1].options.optionalDamageSlot.kind,expected);
+   assert.deepEqual([actor.system.spells.spell1.value,actor.system.spells.spell2.value],[1,1]);
+ }
+ await consumptionWrapper(async()=>{})(config.rolls,config);
+ assert.deepEqual([actor.system.spells.spell1.value,actor.system.spells.spell2.value],[1,0]);
+});
+
 test("both smites reserve one shared pact slot and a divine smite with inherited type can switch slots", async () => {
  const hooks = await setupDialog("至聖斬 | divine | inherit | Divine Smite\n魔能重斬 | eldritch | force | Eldritch Smite", {force:{label:"Force"}});
  const actor = {isOwner:true, items:[

@@ -5,12 +5,26 @@ import {PRESETS,DEFAULTS,parseOptions,availableOptions,replaceExtras} from "../s
 import {presetId,splitLegacy,combinedEntries,dedupeAvailable,auditCustom,markExistingDamage,conflictGroup} from "../scripts/settings.mjs";
 const types=Object.fromEntries(["force","fire","cold","radiant","necrotic","psychic","acid","poison","lightning","thunder"].map(t=>[t,{}]));
 const all={version:1,disabled:[],custom:""};
-test("all 42 defaults migrate to builtin section without custom copies",()=>{
+test("all defaults migrate to builtin section without custom copies",()=>{
  const s=splitLegacy(DEFAULTS);assert.equal(s.disabled.length,0);assert.equal(s.custom,"");
- assert.equal(combinedEntries(s,types,()=>true).length,42);
+ assert.equal(combinedEntries(s,types,()=>true).length,PRESETS.length);
+});
+
+test("custom slot markers survive legacy import, and a duplicate personal row respects the world's payment policy",()=>{
+ const free="Mystic Ink | 1d8 | force | Sigil", paid=free+" | slot";
+ const legacy=splitLegacy(paid);
+ assert.equal(legacy.custom,paid);
+ assert.equal(combinedEntries(legacy,types,()=>true)[0].consumeSlot,true);
+ for(const [custom,expected] of [[paid+"\n"+free,true],[free+"\n"+paid,false]]){
+  const combined=combinedEntries({...legacy,custom},types,()=>true);
+  assert.equal(combined.length,1);
+  assert.equal(Boolean(combined[0].consumeSlot),expected);
+ }
+ assert.ok(!parseOptions(free+" | ",types,()=>true)[0].consumeSlot);
+ assert.throws(()=>parseOptions(free+" | unknown",types,()=>true));
 });
 test("blank legacy remains completely disabled",()=>{
- const s=splitLegacy("");assert.equal(s.disabled.length,42);
+ const s=splitLegacy("");assert.equal(s.disabled.length,PRESETS.length);
  assert.equal(combinedEntries(s,types,()=>true).length,0);
 });
 test("edited presets and custom aliases survive without their builtin duplicate",()=>{
@@ -22,7 +36,7 @@ test("edited presets and custom aliases survive without their builtin duplicate"
 test("custom overrides same preset even when builtin enabled; exact duplicates collapse",()=>{
  const s={...all,custom:"Hunter's Mark | 2d6 | force\nHunter's Mark | 2d6 | force"};
  const es=combinedEntries(s,types,()=>true);
- assert.equal(es.length,42);assert.equal(es.filter(e=>e.presetId===presetId(PRESETS[0])).length,1);
+ assert.equal(es.length,PRESETS.length);assert.equal(es.filter(e=>e.presetId===presetId(PRESETS[0])).length,1);
  assert.ok(auditCustom(s.custom).some(w=>w.includes("重複")));
 });
 test("different abilities with same dice both remain",()=>{
@@ -109,7 +123,7 @@ test("0.6 factory variants migrate as presets; retired factories disappear, edit
   const migrated = splitLegacy(legacy.join("\n"));
   assert.equal(migrated.custom, "");
   assert.deepEqual(migrated.disabled, []);
-  assert.equal(combinedEntries(migrated, types, () => true).length, 42);
+  assert.equal(combinedEntries(migrated, types, () => true).length, PRESETS.length);
   const renamed = "我的戰鬥激勵 | preset:inspiration | inherit | 戰鬥激勵;Combat Inspiration";
   const changed = "凶蠻攻擊 | 1d8 | inherit | 凶蠻攻擊;Savage Attacks";
   const manual = splitLegacy([renamed, changed].join("\n"));

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {ID, DEFAULTS, PRESETS, parseOptions, availableOptions, replaceExtras, migrateOptions} from '../scripts/options.mjs';
 import {spellSlots, smiteFormula} from '../scripts/smite.mjs';
 import {consumptionWrapper} from '../scripts/consumption.mjs';
+import {markExistingDamage} from '../scripts/settings.mjs';
 const entries = parseOptions(DEFAULTS,{force:{},radiant:{},psychic:{},lightning:{},fire:{},cold:{},necrotic:{},lightning:{}},s=>/^\d+d\d+$/.test(s));
 function setup() {
   const items = new Map([
@@ -27,6 +28,127 @@ function selected(actor,config,kinds) {
   replaceExtras(config,list,new Set(list.map((_,i)=>i)));
   return config.rolls;
 }
+
+const attack = (value, classification="weapon") => ({
+  type:"attack", attack:{type:{value,classification}},
+  actionType:(value==="melee"?"m":"r")+(classification==="spell"?"sak":"wak")
+});
+
+function shiningFixture() {
+  const {actor,config}=setup();
+  const shining={id:"shining",name:"閃耀斬",type:"spell",system:{identifier:"shining-smite",level:2}};
+  const sword={id:"sword",name:"Longsword",type:"weapon",system:{type:{value:"martialM"}}};
+  const fist={id:"fist",name:"Unarmed Strike",type:"weapon",system:{identifier:"unarmed-strike",type:{value:"natural"}}};
+  const bow={id:"bow",name:"Longbow",type:"weapon",system:{type:{value:"martialR"}}};
+  const spell={id:"touch",name:"Inflict Wounds",type:"spell",system:{level:1}};
+  for(const item of [shining,sword,fist,bow,spell]) actor.items.set(item.id,item);
+  actor.system.spells.spell2={max:2,value:1};
+  const find=(source,activity,mode)=>availableOptions(entries,actor,source,activity,mode).find(e=>e.smite==="shining");
+  return {actor,config,shining,find};
+}
+
+test("Shining Smite requires an owned spell and a melee weapon or unarmed attack, and suppresses duplicate damage",()=>{
+  const {actor,shining,find}=shiningFixture();
+  const melee=attack("melee");
+  for(const name of ["Shining Smite","閃耀斬","闪耀斩","閃耀斬 Shining Smite"]){
+    Object.assign(shining,{name,system:{level:2}});
+    assert.ok(find("sword",melee,"oneHanded"),name);
+  }
+  Object.assign(shining,{name:"Renamed by the GM",system:{identifier:"shining-smite",level:2}});
+  assert.ok(find("fist",melee));
+  actor.items.set("fist-feat",{id:"fist-feat",name:"Unarmed Strike",type:"feat",system:{identifier:"unarmed-strike"}});
+  assert.ok(find("fist-feat",attack("melee","unarmed")));
+  actor.items.set("javelin",{id:"javelin",name:"Javelin",type:"weapon",system:{type:{value:"simpleM"},properties:new Set(["thr"])}});
+  assert.ok(find("javelin",attack("ranged"),"thrown"));
+  assert.equal(find("bow",attack("ranged")),undefined);
+  assert.equal(find("touch",attack("melee","spell")),undefined);
+  assert.equal(find("shining",melee),undefined);
+  const entry=find("sword",melee);
+  for(const flavor of ["Shining Smite","閃耀斬","闪耀斩","閃耀斬 Shining Smite"]){
+    assert.ok(markExistingDamage([entry],{rolls:[{options:{flavor}}]})[0].disabledReason,flavor);
+  }
+  assert.ok(!markExistingDamage([entry],{rolls:[{parts:["2d6"],options:{type:"radiant"}}]})[0].disabledReason);
+  actor.items.delete(shining.id);
+  assert.equal(find("sword",melee),undefined);
+});
+
+test("Shining Smite scales from second level, includes eligible pact slots and never adds the fiend/undead bonus",()=>{
+  const {actor,config,find}=shiningFixture();
+  const entry=find("sword",attack("melee"));
+  assert.deepEqual(entry.slots.map(slot=>slot.key),["spell2","spell3","spell9","pact"]);
+  for(const [key,formula] of [["spell2","2d6"],["spell3","3d6"],["spell9","9d6"],["pact","3d6"]]){
+    entry.slotKey=key;
+    entry.specialTarget=true;
+    replaceExtras(config,[entry],new Set([0]));
+    assert.deepEqual(config.rolls[1].parts,[formula]);
+    assert.equal(config.rolls[1].options.type,"radiant");
+    assert.equal(config.rolls[1].options.optionalDamageSlot.kind,"shining");
+  }
+  actor.system.spells.pact.level=1;
+  assert.ok(!spellSlots(actor,"shining").some(slot=>slot.key==="pact"));
+});
+
+test("custom riders and Shining Smite compete for slots, preserve the custom formula and charge only a confirmed roll",async()=>{
+  const {actor,config,find}=shiningFixture();
+  const rider={id:"sigil",name:"家族徽记",type:"feat"};
+  actor.items.set(rider.id,rider);
+  const [definition]=parseOptions("Sigil | 1d8 + 2 | radiant | 家族徽记 | slot",{radiant:{}},()=>true);
+  const [custom]=availableOptions([definition],actor,"sword",attack("melee"));
+  assert.ok(custom.consumeSlot);
+  assert.ok(custom.slots.some(slot=>slot.key==="spell1"));
+  const shining=find("sword",attack("melee"));
+  custom.slotKey=shining.slotKey="pact";
+  config.isCritical=true;
+  const choices=[custom,shining], both=new Set([0,1]);
+  replaceExtras(config,choices,both);
+  assert.deepEqual(config.rolls.slice(1).map(r=>r.parts),[["1d8 + 2"],["3d6"]]);
+  assert.deepEqual(config.rolls.slice(1).map(r=>r.options.optionalDamageSlot.kind),["custom","shining"]);
+  assert.equal(config.rolls[1].options.optionalDamageSlot.abilityId,rider.id);
+  const evaluate=consumptionWrapper(async()=>{});
+  await evaluate(config.rolls,{...config,evaluate:false});
+  await assert.rejects(consumptionWrapper(async()=>{throw Error("dice");})(config.rolls,config),/dice/);
+  replaceExtras(config,choices,new Set());
+  await evaluate(config.rolls,config);
+  assert.equal(actor.system.spells.pact.value,2);
+  replaceExtras(config,choices,both);
+  actor.system.spells.pact.value=1;
+  let diceCalls=0;
+  await assert.rejects(consumptionWrapper(async()=>{diceCalls++;})(config.rolls,config));
+  assert.equal(diceCalls,0);
+  assert.equal(actor.system.spells.pact.value,1);
+  actor.system.spells.pact.value=2;
+  await evaluate(config.rolls,config);
+  await evaluate(config.rolls,config);
+  assert.equal(actor.system.spells.pact.value,0);
+  assert.equal(actor.system.spells.spell2.value,1);
+});
+
+test("native smite damage and programmatic multiple selections cannot combine Divine and Shining Smite",async()=>{
+  const {actor,config}=shiningFixture();
+  const smites=availableOptions(entries,actor,"sword",attack("melee")).filter(e=>e.smite);
+  for(const [first,other] of [["divine","shining"],["shining","divine"]]){
+    const order=[first,other,"eldritch"].map(kind=>smites.find(e=>e.smite===kind));
+    replaceExtras(config,order,new Set([0,1,2]));
+    assert.deepEqual(config.rolls.slice(1).map(r=>r.options.optionalDamageSlot.kind),[first,"eldritch"]);
+    const native=actor.items.get(first==="shining"?"shining":"d");
+    const marked=markExistingDamage(order,{subject:{item:native},rolls:[{parts:["1d8"],options:{type:"radiant"}}]});
+    assert.ok(!marked.some(e=>e.smite===other && !e.disabledReason),native.name);
+    const activity={...attack("melee"),item:actor.items.get("sword"),name:native.name};
+    assert.ok(markExistingDamage(order,{subject:activity,rolls:[]}).find(e=>e.smite===other).disabledReason);
+    const flavored=markExistingDamage(order,{rolls:[{parts:["2d8"],options:{flavor:native.name}}]});
+    assert.ok(flavored.find(e=>e.smite===other).disabledReason);
+    assert.ok(!flavored.find(e=>e.smite==="eldritch").disabledReason);
+  }
+  const conflict=["divine","shining"].map(kind=>{
+    const one={rolls:[config.rolls[0]]};
+    replaceExtras(one,[smites.find(e=>e.smite===kind)],new Set([0]));
+    return one.rolls[1];
+  });
+  let evaluated=0;
+  await assert.rejects(consumptionWrapper(async()=>{evaluated++;})(conflict,config));
+  assert.equal(evaluated,0);
+  assert.deepEqual([actor.system.spells.spell1.value,actor.system.spells.spell2.value],[2,1]);
+});
 test('only owned abilities show; direct smite source is excluded; slots restricted by kind',()=>{
   const {actor}=setup();
   assert.deepEqual(spellSlots(actor,'eldritch').map(s=>s.key),['pact']);

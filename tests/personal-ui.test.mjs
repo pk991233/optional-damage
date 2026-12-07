@@ -22,6 +22,9 @@ test("players save only their own flag and cannot alter world configuration",asy
  assert.equal(flags.customEntries,"Mine | 2d6 | fire | Mine");
  assert.equal(personal.getData().personal,true);
  assert.equal(personal.getData().custom,flags.customEntries);
+ const paidRow="Mine | 2d6 | fire | Mine | slot";
+ await personal._updateObject(null,{custom:paidRow});
+ assert.equal(new menus.personalConfigure.type().getData().custom,paidRow);
  await new menus.configure.type()._updateObject(null,{custom:"Malicious"});
  assert.equal(writes.length,0);
  await personal._updateObject(null,{custom:""});

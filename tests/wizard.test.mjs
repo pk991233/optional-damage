@@ -22,6 +22,26 @@ test("wizard supports back, confirmation and cancel without saving",async()=>{
  assert.equal(await quickAdd({fire:{label:"Fire"}}),null);
 });
 
+test("the quick-add checkbox can persist a slot cost or leave old rows free",async()=>{
+ globalThis.game={i18n:{localize:x=>x}};
+ globalThis.ui={notifications:{error:message=>{throw Error(message);}}};
+ for(const paid of [false,true]){
+  const values=["Flame","2","8","3","fire","Flame Blade"];
+  globalThis.Dialog=class {
+   constructor(data){this.data=data;}
+   render(){
+    const value=values.shift();
+    if(!values.length) assert.match(this.data.content,/name=["']consumeSlot["']/);
+    this.data.buttons.next.callback([{querySelector:selector=>
+     selector.includes("consumeSlot")?{checked:paid}:{value}
+    }]);
+    this.data.close();
+   }
+  };
+  assert.equal(await quickAdd({fire:{label:"Fire"}}),"Flame | 2d8 + 3 | fire | Flame Blade"+(paid?" | slot":""));
+ }
+});
+
 test("invalid later field cannot trap wizard after going back",async()=>{
  const errors=[],titles=[];
  globalThis.game={i18n:{localize:x=>x}};

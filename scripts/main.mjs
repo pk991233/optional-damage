@@ -140,8 +140,8 @@ Hooks.on("dnd5e.postBuildDamageRollConfig", (process, config, index, {formData} 
 function refreshEntries(state, config) {
   const subject = config.subject;
   const available = availableOptions(state.definitions, state.actor,
-    subject?.item?.id ?? subject?.id, subject?.item ? subject : undefined);
-  const entries = markExistingDamage(dedupeAvailable(available), config)
+    subject?.item?.id ?? subject?.id, subject?.item ? subject : undefined, config.attackMode);
+  const entries = markExistingDamage(dedupeAvailable(available), config, state.definitions)
     .map(entry => configureSavageDamage(entry, config));
   const key = e => JSON.stringify([e.dialogIndex, e.presetKey, e.sourceItemId, e.abilityId]);
   const previous = new Map(state.entries.map((e, i) => [key(e), {entry:e, selected:state.selected.has(i)}]));
@@ -155,7 +155,7 @@ function refreshEntries(state, config) {
       entry.choicePending = !choice;
       if (choice) Object.assign(entry, choice);
     }
-    if (entry.smite) {
+    if (entry.slots) {
       const oldSlot = old.slots.find(s => s.key === old.slotKey);
       const slot = entry.slots.find(s => s.key === old.slotKey);
       if (slot) entry.slotKey = slot.key;
@@ -280,7 +280,7 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
       });
       panel.append(choices);
     }
-    if (entry.smite) {
+    if (entry.slots) {
       const controls = document.createElement("div");
       slots = document.createElement("select");
       slots.setAttribute("aria-label", t("damage.slotFor", {name:entryLabel(entry)}));
@@ -310,7 +310,7 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
       panel.append(controls);
     }
     const bindingError = !entry.resourceRequests?.length && !entry.choices?.some(c => c.resourceRequests) ? entry.resourceError : "";
-    const showCost = entry.consumes || entry.resourceText || entry.smite;
+    const showCost = entry.consumes || entry.resourceText || entry.slots;
     const hint = showCost ? document.createElement("small") : undefined;
     if (hint) panel.append(hint);
     refreshers.push(others => {
@@ -326,9 +326,9 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
         option.textContent = reason ? t("damage.unavailable", {description}) : description;
       });
       if (requests.length) error = resourceProblem(state.actor, [...reserved, ...requests]);
-      let cost = requests.length ? resourceDescription(state.actor, requests) : entry.resourceText;
+      const cost = requests.length ? resourceDescription(state.actor, requests) : entry.resourceText;
       if (slots) {
-        const reservedSlots = others.filter(other => other.smite);
+        const reservedSlots = others.filter(other => other.slots);
         for (const [index, slot] of entry.slots.entries()) {
           const count = reservedSlots.filter(other => other.slotKey === slot.key).length;
           const option = slots.children[index];
@@ -338,7 +338,6 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
         }
         if (!entry.slotKey) error = t("damage.noSlots");
         slots.disabled = Boolean(entry.disabledReason) || !entry.slots.some((_, j) => !slots.children[j].disabled);
-        cost = "";
       }
       entry.resourceError = error;
       input.disabled = !canSelectEntry(entry, app.config);
@@ -348,7 +347,7 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
         if (target.disabled) entry.specialTarget = false;
         target.checked = entry.specialTarget;
       }
-      if (slots) entry.formula = entry.slotKey ? smiteFormula(entry) : "—";
+      if (entry.smite) entry.formula = entry.slotKey ? smiteFormula(entry) : "—";
       label.textContent = t("damage.row", {name:entryLabel(entry), formula:entry.formula, type:damageTypeLabel(entry.type, CONFIG.DND5E.damageTypes[entry.type])});
       if (hint) hint.textContent = cost && error && error !== cost ? t("damage.costError", {cost, error}) : cost || error || "";
       return !input.disabled;

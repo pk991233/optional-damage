@@ -20,7 +20,7 @@ export function consumptionWrapper(original,onError=()=>{}) {
      if(status.reason)throw Error(t("resource.statusError",{label:item?.name??t("resource.extraFeature"),reason:status.reason}));
      requests.push({itemId:id,path:"system.uses.spent",cost:1,label:item.name});
     }
-    const plan=resourcePlan(actor,requests),slots=slotUpdates(actor,unpaid);
+    const plan=resourcePlan(actor,requests),slots=slotUpdates(actor,unpaid,candidates);
     for(const [path,value] of Object.entries(slots)) {
      if(Object.hasOwn(plan.actor,path))throw Error(t("resource.overlappingSlot"));
      plan.actor[path]=value;

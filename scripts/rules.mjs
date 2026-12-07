@@ -14,7 +14,17 @@ export function abilityMatches(value,aliases) {
 export function objectMatchesAbility(object,aliases) {
  return [object?.name,object?.identifier,object?.system?.identifier].some(v=>abilityMatches(v,aliases));
 }
+
+// Fixed-formula custom overrides retain the factory preset ID after parsing.
+export function paladinSmiteKind(entry) {
+ const kind = entry.smite ?? entry.configuredFormula ?? entry.formula;
+ if (kind === "divine" || kind === "shining") return kind;
+ if (entry.presetId === "至聖斬") return "divine";
+ if (entry.presetId === "閃耀斬") return "shining";
+}
+
 export function damageConflictGroup(entry) {
+ if (paladinSmiteKind(entry)) return "paladin-smite";
  const key=entry.presetKey??entry.presetId??(entry.formula?.startsWith("preset:")?entry.formula.slice(7):"");
  if(["harm","harmFlurry"].includes(key))return "monk-harm";
  if(["divineStrike","clericPotent"].includes(key))return "cleric-blessed";

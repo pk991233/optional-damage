@@ -12,6 +12,7 @@
   <p>{{optionalDamageT "ui.rowIntro"}}<strong>{{optionalDamageT "ui.rowFormat"}}</strong><br>{{optionalDamageT "ui.rowExample"}}</p>
   <textarea name="custom" rows="9" aria-label="{{optionalDamageT 'ui.customLabel'}}">{{custom}}</textarea>
   <p>{{optionalDamageT "ui.aliasHint"}}</p>
+  <p>{{optionalDamageT "ui.slotHint"}}</p>
   {{#each warnings}}<p class="notification warning">{{this}}</p>{{/each}}
   <p>{{optionalDamageT "ui.migrationHint"}}</p>
   <details><summary>{{optionalDamageT "ui.typeCodes"}}</summary><div class="optional-damage-types">{{#each types}}<span>{{label}}{{optionalDamageT "ui.codeSeparator"}}<code>{{code}}</code></span>{{/each}}</div></details>

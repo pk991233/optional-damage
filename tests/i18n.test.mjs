@@ -26,6 +26,21 @@ function placeholders(dictionary, prefix = "", result = {}) {
   return result;
 }
 
+test("Shining Smite, its slot option and its conflict warning render in all three client languages", context => {
+  const active = client(context, "en");
+  const preset = PRESETS.find(row => row[1] === "shining");
+  const entry = {label:preset[0], origin:"preset"};
+  for (const [lang, name, slot] of [
+    ["zh-TW","閃耀斬","法術位"], ["cn","闪耀斩","法术位"], ["en","Shining Smite","spell slot"]
+  ]) {
+    active.lang = lang;
+    assert.equal(entryLabel(entry),name);
+    assert.ok(t("wizard.consumeSlot").includes(slot));
+    assert.ok(t("ui.paladinSmiteConflict").includes(name));
+    assert.ok(t("preset.note.shining").includes("2d6"));
+  }
+});
+
 test("three shipping catalogs have identical keys and named placeholders", async () => {
   const [original, simplified, english] = await Promise.all(["zh-tw", "zh-cn", "en"].map(readCatalog));
   const expected = placeholders(original);

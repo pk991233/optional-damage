@@ -19,6 +19,7 @@ export const PRESETS = [
   , ["極地打擊", "polar", "cold", "極地打擊;极地打击;Polar Strikes;polar-strikes"]
   , ["祕法槍械", "firearm", "inherit", "祕法槍械;秘法槍械;奥术火器;奧術火器;Arcane Firearm;arcane-firearm"]
   , ...EXTRA_PRESETS
+  , ["閃耀斬", "shining", "radiant", "閃耀斬;闪耀斩;光輝之擊;光辉之击;Shining Smite;shining-smite;閃耀斬 Shining Smite;闪耀斩 Shining Smite;光輝之擊 Shining Smite;光辉之击 Shining Smite"]
 ];
 export const DEFAULTS = PRESETS.map(p => p.join(" | ")).join("\n");
 // Store and migrate the original factory rows verbatim. Resolve names only for display.
@@ -91,7 +92,8 @@ export function useStatus(item) {
 }
 export const normalizeName = normalizedAbilityName;
 const matches = abilityMatches;
-const specialFormulas = new Set(["sneak", "divine", "eldritch", "fey", "gloom", "colossus", "polar", "firearm"]);
+const smiteKinds = new Set(["divine", "eldritch", "shining"]);
+const specialFormulas = new Set(["sneak", ...smiteKinds, "fey", "gloom", "colossus", "polar", "firearm"]);
 export const isSpecialFormula = formula => specialFormulas.has(formula) || EXTRA_KEYS.has(formula);
 
 export function parseAbilityAliases(raw) {
@@ -104,16 +106,16 @@ export function parseAbilityAliases(raw) {
 
 function parseOptionLine(line, types, validate) {
   const fields = line.split("|").map(s => s.trim());
-  const [label, formula, type, names] = fields;
-  if (fields.length < 3 || fields.length > 4 || !label || !formula || (type !== "inherit" && !Object.hasOwn(types, type))) {
+  const [label, formula, type, names, cost] = fields;
+  if (fields.length < 3 || fields.length > 5 || (cost && cost !== "slot") || !label || !formula || (type !== "inherit" && !Object.hasOwn(types, type))) {
     throw new Error(t("options.invalidFormat"));
   }
   if (!isSpecialFormula(formula) && !validate(formula)) throw new Error(t("options.invalidFormula",{formula}));
   const preset = PRESETS.find(p => normalizeName(label) === normalizeName(p[0])) ?? PRESETS.find(p => matches(label, presetAliases(p)));
   const aliases = preset && (!names || names === preset[3]) ? presetAliases(preset) : parseAbilityAliases(names || label);
   const consumes = PRESETS.slice(3,5).some(p => p === preset || aliases.some(a => matches(a, p[3].split(";"))));
-  const smite = ["divine","eldritch"].includes(formula) ? formula : undefined;
-  return {label, formula, type, aliases, consumes, smite};
+  const smite = smiteKinds.has(formula) ? formula : undefined;
+  return {label, formula, type, aliases, consumes, smite, consumeSlot:cost === "slot"};
 }
 
 // New submissions must validate in full. Existing settings may contain legacy or invalid rows.
@@ -211,11 +213,29 @@ function launcherSource(item, activity, aliases) {
   return !activity && resourceActivities(item).some(a => resourceMatches(a, LAUNCHER_ACTIVITY)) ? [item] : [];
 }
 
-export function availableOptions(entries, actor, sourceItemId, sourceActivity) {
+const unarmedNames = ["Unarmed Strike", "unarmed-strike", "徒手打擊", "徒手打击", "徒手攻擊", "徒手攻击"];
+
+function shiningStrike(item, activity, attackMode) {
+  if (!item || item.type === "spell" || (activity && activity.type !== "attack")) return false;
+  const attack = activity?.attack?.type;
+  if (attack?.classification === "unarmed") return true;
+  const actionType = activity?.getActionType?.(attackMode) ?? activity?.actionType ?? item.system?.actionType;
+  if (attack?.classification === "spell" || actionType === "msak" || actionType === "rsak") return false;
+  if (["feat", "weapon"].includes(item.type) && resourceMatches(item, unarmedNames)) return true;
+  if (item.type !== "weapon") return false;
+  // The spell requires a melee *weapon*. A thrown dagger still qualifies; a dart does not.
+  const category = item.system?.type?.value;
+  if (["simpleM", "martialM"].includes(category)) return true;
+  if (["simpleR", "martialR", "siege"].includes(category)) return false;
+  return actionType === "mwak" || (!actionType && attack?.value === "melee");
+}
+
+export function availableOptions(entries, actor, sourceItemId, sourceActivity, attackMode) {
   if (!actor) return [];
   const items = resourceItems(actor);
   const source = sourceItemId ? items.find(item => item.id === sourceItemId) : undefined;
   return entries.flatMap(entry => {
+    if (entry.smite === "shining" && !shiningStrike(sourceActivity?.item ?? source, sourceActivity, attackMode)) return [];
     let owned = items.filter(item => (["spell", "feat"].includes(item.type) || (entry.formula === "preset:launcher" && item.type === "weapon"))
       && (matches(item.name, entry.aliases) || matches(item.system?.identifier, entry.aliases)));
     if(["preset:thug","preset:psionic","preset:harm"].includes(entry.formula)&&!owned.length) {
@@ -233,6 +253,7 @@ export function availableOptions(entries, actor, sourceItemId, sourceActivity) {
     if (fromParent) owned = parents;
     if (!owned.length) return [];
     if (entry.formula !== "preset:launcher" && sourceItemId && owned.some(item=>item.id===sourceItemId)) return [];
+    if (entry.smite || entry.consumeSlot) entry = {...entry, abilityId:owned[0].id};
     if (EXTRA_KEYS.has(entry.formula)) return resolveExtra(entry, actor, owned, sourceItemId, useStatus);
     if (["fey","gloom","polar","colossus","firearm"].includes(entry.formula)) {
       const kind = entry.formula;
@@ -278,14 +299,6 @@ export function availableOptions(entries, actor, sourceItemId, sourceActivity) {
         disabledReason: ambiguity ? t("options.ambiguousSubclass") :
           owned.length > 1 ? t("options.multipleMatches") : status.reason}];
     }
-    if (entry.smite) {
-      const slots = spellSlots(actor, entry.smite);
-      const slotKey = slots.find(s=>s.value > 0)?.key;
-      const result = {...entry, slots, slotKey, abilityId:owned[0].id, specialTarget:false,
-        disabledReason: !actor.isOwner ? t("options.cannotEditActor") : !slotKey ? t("options.noSlots") : ""};
-      result.formula = slotKey ? smiteFormula(result) : "—";
-      return [result];
-    }
     if (entry.consumes) {
       const item = owned[0];
       const status = useStatus(item);
@@ -303,6 +316,18 @@ export function availableOptions(entries, actor, sourceItemId, sourceActivity) {
     const level = Number(rogue?.system?.levels);
     if (!Number.isInteger(level) || level < 1 || level > 20) return [];
     return [{...entry, formula: `${Math.ceil(level / 2)}d6`}];
+  }).map(entry => {
+    if (!entry.smite && !entry.consumeSlot) return entry;
+    const slots = spellSlots(actor, entry.smite ?? "custom");
+    const slotKey = slots.find(slot => slot.value > 0)?.key;
+    const slotError = !actor.isOwner ? t("options.cannotEditActor") : !slotKey ? t("options.noSlots") : "";
+    const result = {...entry, slots, slotKey, disabledReason:entry.disabledReason || slotError};
+    if (entry.smite) {
+      result.specialTarget = false;
+      result.formula = slotKey ? smiteFormula(result) : "—";
+      if (entry.smite === "shining") result.note = t("preset.note.shining");
+    }
+    return result;
   });
 }
 export function migrateOptions(text, presets = PRESETS) {
@@ -359,7 +384,7 @@ export function replaceExtras(config, entries, selected) {
         ...(entry.savageSource ? {optionalDamageSavage: entry.savageSource} : {}),
         ...(entry.resourceRequests?.length ? {optionalDamageResources:entry.resourceRequests.map(r=>({...r}))} : {}),
         ...(entry.consumes ? {optionalDamageSource: entry.sourceItemId} : {}),
-        ...(entry.smite ? {optionalDamageSlot:{kind:entry.smite, key:entry.slotKey,
+        ...(entry.smite || entry.consumeSlot ? {optionalDamageSlot:{kind:entry.smite ?? "custom", key:entry.slotKey,
           level:entry.slots.find(s=>s.key===entry.slotKey).level, abilityId:entry.abilityId}} : {}),
         type, types: type ? [type] : [], flavor: entryLabel(entry),
         isCritical: config.isCritical === true,

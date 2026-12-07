@@ -1,5 +1,5 @@
 import {t} from "./i18n.mjs";
-import {damageConflictGroup} from "./rules.mjs";
+import {abilityMatches, damageConflictGroup, paladinSmiteKind} from "./rules.mjs";
 import {PRESETS, presetLabel, presetAliases, entryLabel, isSpecialFormula, parseOptions, normalizeName} from "./options.mjs";
 
 export const presetId = p => p[1].startsWith("preset:") ? p[1].slice(7) : normalizeName(p[0]);
@@ -59,6 +59,7 @@ export function settingsData(saved, legacy) {
   return saved?.version === 1 ? saved : splitLegacy(legacy);
 }
 function settingsEntryKey(preset, formula, type, aliases) {
+  // World rows precede personal rows. The first definition supplies the cost for a duplicate.
   return JSON.stringify([preset, formula?.replace(/\s/g, ""), type, names(aliases)]);
 }
 
@@ -92,7 +93,7 @@ export function dedupeAvailable(entries) {
       continue;
     }
     const key = JSON.stringify([entry.presetId, entry.presetKey, entry.configuredFormula.replace(/\s/g, ""),
-      entry.formula, entry.type, entry.sourceItemId, entry.abilityId, entry.resourceRequests, entry.disabledReason, entry.resourceError]);
+      entry.formula, entry.type, entry.sourceItemId, entry.abilityId, entry.consumeSlot, entry.resourceRequests, entry.disabledReason, entry.resourceError]);
     const existing = matches.get(key);
     if (existing) {
       existing.aliases = [...new Set([...existing.aliases, ...entry.aliases])];
@@ -121,12 +122,35 @@ export function auditCustom(text, types, validate) {
   return [...new Set(warnings)];
 }
 export const conflictGroup = damageConflictGroup;
-export function markExistingDamage(entries,config) {
+
+function existingPaladinSmites(entries, base, subject) {
+ const source=subject?.item ?? subject;
+ const names=base.map(roll=>roll.options?.flavor).filter(Boolean);
+ if(subject?.item)names.push(subject.name,subject.identifier,subject.system?.identifier);
+ if(source?.type==="spell" || source?.type==="feat")names.push(source.name,source.identifier,source.system?.identifier);
+ const kinds=new Set();
+ if(!names.some(Boolean))return kinds;
+ for(const preset of PRESETS) {
+  const kind=preset[1];
+  if(kind!=="divine" && kind!=="shining")continue;
+  const aliases=[presetLabel(preset),...presetAliases(preset)];
+  for(const entry of entries) {
+   if(paladinSmiteKind(entry)===kind)aliases.push(entryLabel(entry),entry.label,...(entry.aliases??[]));
+  }
+  if(names.some(name=>abilityMatches(name,aliases)))kinds.add(kind);
+ }
+ return kinds;
+}
+export function markExistingDamage(entries,config,definitions=entries) {
  const base=(config.rolls??[]).filter(r=>!r.options?.["optional-damage"]);
+ const smites=existingPaladinSmites(definitions,base,config.subject);
  return entries.map(e=>{
   // Lightning Launcher is also the base weapon name, not proof of an existing rider.
   if(e.presetKey==="launcher" || e.presetId==="launcher")return e;
-  const aliases=[e.label,entryLabel(e),...e.aliases].map(normalizeName);
+  const kind=paladinSmiteKind(e);
+  if(kind && smites.has(kind))return {...e,disabledReason:t("ui.alreadyOnRoll")};
+  if(kind && smites.size)return {...e,disabledReason:t("ui.paladinSmiteConflict")};
+  const aliases=[e.label,entryLabel(e),...(e.aliases??[])].map(normalizeName);
   const found=base.some(r=>r.options?.flavor&&aliases.includes(normalizeName(r.options.flavor)));
   return found?{...e,disabledReason:t("ui.alreadyOnRoll")}:e;
  });
