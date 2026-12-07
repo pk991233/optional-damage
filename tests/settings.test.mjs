@@ -23,6 +23,19 @@ test("custom slot markers survive legacy import, and a duplicate personal row re
  assert.ok(!parseOptions(free+" | ",types,()=>true)[0].consumeSlot);
  assert.throws(()=>parseOptions(free+" | unknown",types,()=>true));
 });
+
+test("scaled custom rows validate the starting level and optional formula without accepting scaling on free rows",()=>{
+ const row="Mystic Ink | 3d8 | force | Sigil";
+ const validate=formula=>!formula.includes("broken");
+ for(const suffix of ["slot | 0 | 1d8","slot | 1.5 | 1d8","slot | 10 | 1d8","slot | 2 | broken"," | 2 | 1d8"]){
+  assert.throws(()=>parseOptions(row+" | "+suffix,types,validate),undefined,suffix);
+ }
+ const paid=row+" | slot | 2 | 1d8";
+ const saved=splitLegacy(paid);
+ assert.equal(saved.custom,paid);
+ const [entry]=combinedEntries(saved,types,validate);
+ assert.deepEqual([entry.formula,entry.slotMinLevel,entry.slotIncrease],["3d8",2,"1d8"]);
+});
 test("blank legacy remains completely disabled",()=>{
  const s=splitLegacy("");assert.equal(s.disabled.length,PRESETS.length);
  assert.equal(combinedEntries(s,types,()=>true).length,0);

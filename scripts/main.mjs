@@ -5,7 +5,7 @@ import {ID, DEFAULTS, PRESETS, parseOptions, replaceExtras, availableOptions, mi
 import {damageTypeLabel, loadCatalogs, registerTranslations, t, translationCredit, translationInfo} from "./i18n.mjs";
 
 import {consumptionWrapper} from "./consumption.mjs";
-import {smiteFormula, slotHasUses} from "./smite.mjs";
+import {slotDamageFormula, slotHasUses} from "./smite.mjs";
 import {entriesConflict} from "./rules.mjs";
 import {canSelectEntry, configureSavageDamage, finalizeCriticalExtras} from "./critical.mjs";
 const states = new WeakMap();
@@ -347,8 +347,8 @@ Hooks.on("renderDamageRollConfigurationDialog", (app, html) => {
         if (target.disabled) entry.specialTarget = false;
         target.checked = entry.specialTarget;
       }
-      if (entry.smite) entry.formula = entry.slotKey ? smiteFormula(entry) : "—";
-      label.textContent = t("damage.row", {name:entryLabel(entry), formula:entry.formula, type:damageTypeLabel(entry.type, CONFIG.DND5E.damageTypes[entry.type])});
+      const formula = entry.smite && !entry.slotKey ? "—" : slotDamageFormula(entry, app.config.critical?.multiplier);
+      label.textContent = t("damage.row", {name:entryLabel(entry), formula, type:damageTypeLabel(entry.type, CONFIG.DND5E.damageTypes[entry.type])});
       if (hint) hint.textContent = cost && error && error !== cost ? t("damage.costError", {cost, error}) : cost || error || "";
       return !input.disabled;
     });

@@ -182,6 +182,32 @@ test("a custom damage slot picker reserves the selected pool without changing it
  assert.equal(actor.system.spells.pact.value,1);
 });
 
+test("the damage dialog recomputes custom dice on high to low slot changes, including repeated partial renders",async()=>{
+ const hooks=await setupDialog("Sigil | 3d8 | radiant | Sigil | slot | 2 | 1d8",{radiant:{label:"Radiant"}});
+ const actor={isOwner:true,items:[{id:"ink",name:"Sigil",type:"feat"}],system:{spells:{
+  spell1:{max:2,value:2},spell2:{max:2,value:2},spell3:{max:2,value:2},pact:{max:2,value:2,level:5}
+ }}};
+ const app={config:{subject:{actor},rolls:[{parts:["1d8"],options:{type:"slashing"}}]},rebuild(){},setPosition(){}};
+ const root=new Element("root"),render=()=>hooks.renderDamageRollConfigurationDialog(app,root);
+ const row=()=>root.children[0].children.find(node=>node.tag==="label");
+ const selector=()=>root.children[0].children.find(node=>node.tag==="div").children[0];
+ render();
+ assert.deepEqual(selector().children.map(opt=>opt.value),["spell2","spell3","pact"]);
+ row().children[0].checked=true; row().children[0].change();
+ for(const [slot,formula] of [["pact","6d8"],["spell2","3d8"],["spell3","4d8"],["pact","6d8"]]){
+  const select=selector();select.value=slot;select.change();
+  for(let i=0;i<2;i++){
+   render();
+   assert.equal(root.children.length,1);
+   assert.equal(app.config.rolls.length,2);
+   assert.ok(row().children[1].textContent.includes(formula),row().children[1].textContent);
+   assert.deepEqual(app.config.rolls[1].parts,[formula]);
+   assert.equal(app.config.rolls[1].options.optionalDamageSlot.key,slot);
+  }
+ }
+ assert.deepEqual([actor.system.spells.spell2.value,actor.system.spells.pact.value],[2,2]);
+});
+
 test("choosing a paladin smite replaces the other in either direction and charges only the final choice", async () => {
  const saved="至聖斬 | divine | radiant | Divine Smite\n閃耀斬 | shining | radiant | Shining Smite";
  const hooks=await setupDialog(saved,{radiant:{label:"Radiant"}});

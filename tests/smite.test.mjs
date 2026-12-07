@@ -123,6 +123,76 @@ test("custom riders and Shining Smite compete for slots, preserve the custom for
   assert.equal(actor.system.spells.spell2.value,1);
 });
 
+test("custom slot scaling uses the selected ordinary or pact level, defers critical damage to dnd5e and spends just one slot", async()=>{
+  const {actor,config}=setup();
+  actor.items.set("ward",{id:"ward",name:"Ward",type:"feat"});
+  actor.system.spells.spell2={max:2,value:2};
+  actor.system.spells.pact.level=5;
+  const [definition]=parseOptions("Ward | 3d8 | radiant | Ward | slot | 2 | 1d8",{radiant:{}},()=>true);
+  const [entry]=availableOptions([definition],actor);
+  assert.deepEqual(entry.slots.map(slot=>slot.key),["spell2","spell3","spell9","pact"]);
+  assert.equal(entry.slotKey,"spell2");
+  config.isCritical=true;
+  for(const [key,expected] of [["spell2","3d8"],["spell3","4d8"],["pact","6d8"]]){
+    entry.slotKey=key;
+    replaceExtras(config,[entry],new Set([0]));
+    const roll=config.rolls[1];
+    assert.deepEqual(roll.parts,[expected]);
+    assert.equal(roll.options.type,"radiant");
+    assert.equal(roll.options.isCritical,true);
+    assert.equal(roll.options.critical.multiplier,undefined);
+    assert.equal(roll.options.optionalDamageSlot.slotMinLevel,2);
+  }
+  const evaluate=consumptionWrapper(async()=>{});
+  await evaluate(config.rolls,{...config,evaluate:false});
+  assert.equal(actor.system.spells.pact.value,2);
+  await evaluate(config.rolls,config);
+  await evaluate(config.rolls,config);
+  assert.equal(actor.system.spells.pact.value,1);
+  assert.equal(actor.system.spells.spell2.value,2);
+});
+
+test("lower-than-minimum and changed pact pools cannot be charged even when a retained roll contains a slot request",async()=>{
+  const {actor,config}=setup();
+  const request={kind:"custom",abilityId:"f",slotMinLevel:2};
+  let evaluated=0;
+  const evaluate=consumptionWrapper(async()=>{evaluated++;});
+  const makeRoll=(key,level,slotMinLevel=2)=>({options:{[ID]:true,optionalDamageSlot:{...request,key,level,slotMinLevel}}});
+  await assert.rejects(evaluate([makeRoll("spell1",1)],config));
+  actor.system.spells.pact.level=1;
+  await assert.rejects(evaluate([makeRoll("pact",3)],config));
+  await assert.rejects(evaluate([makeRoll("pact",1)],config));
+  for(const floor of [0,2.5,10]) await assert.rejects(evaluate([makeRoll("spell3",3,floor)],config));
+  assert.equal(evaluated,0);
+  assert.deepEqual([actor.system.spells.spell1.value,actor.system.spells.spell3.value,actor.system.spells.pact.value],[2,1,2]);
+});
+
+test("minimum-only and legacy custom riders do not scale, and complex base damage preserves each data reference",()=>{
+  const {actor,config}=setup();
+  actor.items.set("ink",{id:"ink",name:"Sigil",type:"feat"});
+  actor.system.spells.pact.level=5;
+  for(const [suffix,expectedFloor] of [["slot",1],["slot | 2",2]]){
+    const [definition]=parseOptions("Sigil | 2d6 + @mod | force | Sigil | "+suffix,{force:{}},()=>true);
+    const [entry]=availableOptions([definition],actor);
+    assert.equal(entry.slotMinLevel,expectedFloor);
+    entry.slotKey="pact";
+    replaceExtras(config,[entry],new Set([0]));
+    assert.deepEqual(config.rolls[1].parts,["2d6 + @mod"]);
+  }
+  const [definition]=parseOptions("Sigil | 2d6 + @mod | force | Sigil | slot | 3 | 1d4 + 2",{force:{}},()=>true);
+  const [entry]=availableOptions([definition],actor);
+  entry.slotKey="pact";
+  replaceExtras(config,[entry],new Set([0]));
+  const formula=config.rolls[1].parts[0];
+  assert.equal((formula.match(/@mod/g)??[]).length,1);
+  assert.match(formula,/2d6/);
+  const upcastDice=[...formula.matchAll(/(\d+)d4/g)];
+  assert.equal(upcastDice.reduce((sum,match)=>sum+Number(match[1]),0),2);
+  const constants=formula.replace(/\d+d\d+|@mod/g,"0").match(/\d+/g);
+  assert.equal(constants.map(Number).reduce((sum,value)=>sum+value,0),4);
+  assert.equal(entry.formula,"2d6 + @mod");
+});
+
 test("native smite damage and programmatic multiple selections cannot combine Divine and Shining Smite",async()=>{
   const {actor,config}=shiningFixture();
   const smites=availableOptions(entries,actor,"sword",attack("melee")).filter(e=>e.smite);

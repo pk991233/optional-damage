@@ -3,7 +3,7 @@ import {normalizedAbilityName, abilityMatches, entriesConflict} from "./rules.mj
 import {canSelectEntry} from "./critical.mjs";
 import {resourceItems, resourceActivities, resourceMatches} from "./resources.mjs";
 import {EXTRA_PRESETS, EXTRA_KEYS, classLevel, resolveExtra} from "./presets.mjs";
-import {spellSlots, smiteFormula} from "./smite.mjs";
+import {spellSlots, slotDamageFormula} from "./smite.mjs";
 export const ID = "optional-damage";
 export const PRESETS = [
   ["獵人印記", "1d6", "force", "獵人印記;猎人印记;Hunter's Mark;hunters-mark"],
@@ -104,10 +104,18 @@ export function parseAbilityAliases(raw) {
   return aliases;
 }
 
+export function parseSlotScaling(level = 1, increase = "", validate) {
+  if (!/^[1-9]$/.test(String(level))) throw new Error(t("options.invalidSlotLevel"));
+  const formula = String(increase).trim();
+  if (formula && (/[|\r\n]/.test(formula) || !validate(formula))) throw new Error(t("options.invalidUpcastFormula"));
+  return {slotMinLevel:Number(level), slotIncrease:formula};
+}
+
 function parseOptionLine(line, types, validate) {
   const fields = line.split("|").map(s => s.trim());
-  const [label, formula, type, names, cost] = fields;
-  if (fields.length < 3 || fields.length > 5 || (cost && cost !== "slot") || !label || !formula || (type !== "inherit" && !Object.hasOwn(types, type))) {
+  const [label, formula, type, names, cost, level, increase] = fields;
+  if (fields.length < 3 || fields.length > 7 || (cost && cost !== "slot") || (fields.length > 5 && cost !== "slot") ||
+      !label || !formula || (type !== "inherit" && !Object.hasOwn(types, type))) {
     throw new Error(t("options.invalidFormat"));
   }
   if (!isSpecialFormula(formula) && !validate(formula)) throw new Error(t("options.invalidFormula",{formula}));
@@ -115,7 +123,9 @@ function parseOptionLine(line, types, validate) {
   const aliases = preset && (!names || names === preset[3]) ? presetAliases(preset) : parseAbilityAliases(names || label);
   const consumes = PRESETS.slice(3,5).some(p => p === preset || aliases.some(a => matches(a, p[3].split(";"))));
   const smite = smiteKinds.has(formula) ? formula : undefined;
-  return {label, formula, type, aliases, consumes, smite, consumeSlot:cost === "slot"};
+  const consumeSlot = cost === "slot";
+  return {label, formula, type, aliases, consumes, smite, consumeSlot,
+    ...(consumeSlot ? parseSlotScaling(level, increase, validate) : {})};
 }
 
 // New submissions must validate in full. Existing settings may contain legacy or invalid rows.
@@ -318,13 +328,13 @@ export function availableOptions(entries, actor, sourceItemId, sourceActivity, a
     return [{...entry, formula: `${Math.ceil(level / 2)}d6`}];
   }).map(entry => {
     if (!entry.smite && !entry.consumeSlot) return entry;
-    const slots = spellSlots(actor, entry.smite ?? "custom");
+    const slots = spellSlots(actor, entry.smite ?? "custom", entry.slotMinLevel);
     const slotKey = slots.find(slot => slot.value > 0)?.key;
     const slotError = !actor.isOwner ? t("options.cannotEditActor") : !slotKey ? t("options.noSlots") : "";
     const result = {...entry, slots, slotKey, disabledReason:entry.disabledReason || slotError};
     if (entry.smite) {
       result.specialTarget = false;
-      result.formula = slotKey ? smiteFormula(result) : "—";
+      result.formula = slotKey ? slotDamageFormula(result) : "—";
       if (entry.smite === "shining") result.note = t("preset.note.shining");
     }
     return result;
@@ -378,14 +388,15 @@ export function replaceExtras(config, entries, selected) {
   const extras = chosen.map(entry => {
     const type = entry.type === "inherit" ? inheritedType(config) : entry.type;
     return {
-      parts: [entry.smite ? smiteFormula(entry) : entry.formula], data: base[0]?.data ?? {}, situational: false,
+      parts: [slotDamageFormula(entry)], data: base[0]?.data ?? {}, situational: false,
       options: {
         [ID]: true, optionalDamageInherit: entry.type === "inherit",
         ...(entry.savageSource ? {optionalDamageSavage: entry.savageSource} : {}),
         ...(entry.resourceRequests?.length ? {optionalDamageResources:entry.resourceRequests.map(r=>({...r}))} : {}),
         ...(entry.consumes ? {optionalDamageSource: entry.sourceItemId} : {}),
         ...(entry.smite || entry.consumeSlot ? {optionalDamageSlot:{kind:entry.smite ?? "custom", key:entry.slotKey,
-          level:entry.slots.find(s=>s.key===entry.slotKey).level, abilityId:entry.abilityId}} : {}),
+          level:entry.slots.find(s=>s.key===entry.slotKey).level, abilityId:entry.abilityId,
+          ...(entry.slotMinLevel > 1 ? {slotMinLevel:entry.slotMinLevel} : {})}} : {}),
         type, types: type ? [type] : [], flavor: entryLabel(entry),
         isCritical: config.isCritical === true,
         ...(entry.requiresCritical ? {optionalDamageCriticalOnly: true} : {}),

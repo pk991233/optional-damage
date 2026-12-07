@@ -27,6 +27,12 @@ test("settings save separates checkbox state and custom text while preserving le
  const reopened=new Settings();
  assert.equal(reopened.getData().custom,paidRow);
  assert.equal(parseOptions(reopened.getData().custom,{force:{}},()=>true)[0].consumeSlot,true);
+ const scalingRow="Custom | 3d8 | force | Custom | slot | 2 | 1d8";
+ await reopened._updateObject(null,{"enabled.獵人印記":true,custom:scalingRow});
+ const roundTrip=new Settings().getData().custom;
+ assert.equal(roundTrip,scalingRow);
+ const [scaled]=parseOptions(roundTrip,{force:{}},()=>true);
+ assert.deepEqual([scaled.slotMinLevel,scaled.slotIncrease],[2,"1d8"]);
  await reopened._updateObject(null,{"enabled.獵人印記":true,custom:result.custom});
  assert.equal(new Settings().getData().custom,result.custom);
  assert.ok(!parseOptions(result.custom,{force:{}},()=>true)[0].consumeSlot);

@@ -93,7 +93,8 @@ export function dedupeAvailable(entries) {
       continue;
     }
     const key = JSON.stringify([entry.presetId, entry.presetKey, entry.configuredFormula.replace(/\s/g, ""),
-      entry.formula, entry.type, entry.sourceItemId, entry.abilityId, entry.consumeSlot, entry.resourceRequests, entry.disabledReason, entry.resourceError]);
+      entry.formula, entry.type, entry.sourceItemId, entry.abilityId, entry.consumeSlot, entry.slotMinLevel,
+      entry.slotIncrease?.replace(/\s/g, ""), entry.resourceRequests, entry.disabledReason, entry.resourceError]);
     const existing = matches.get(key);
     if (existing) {
       existing.aliases = [...new Set([...existing.aliases, ...entry.aliases])];

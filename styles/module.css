@@ -10,3 +10,7 @@
 .optional-damage-preset-list label span {flex:1;}
 .optional-damage-preset-list code {font-size:11px;}
 .optional-damage-settings textarea {width:100%;resize:vertical;}
+
+.optional-damage-wizard fieldset:not([hidden]) {display:grid;gap:8px;margin-top:8px;}
+.optional-damage-wizard fieldset label {display:grid;grid-template-columns:minmax(0, 1fr) minmax(6em, 30%);gap:8px;align-items:center;}
+.optional-damage-wizard fieldset[hidden] {display:none;}

@@ -25,21 +25,53 @@ test("wizard supports back, confirmation and cancel without saving",async()=>{
 test("the quick-add checkbox can persist a slot cost or leave old rows free",async()=>{
  globalThis.game={i18n:{localize:x=>x}};
  globalThis.ui={notifications:{error:message=>{throw Error(message);}}};
- for(const paid of [false,true]){
+ for(const [paid,minSlotLevel,upcastDice,upcastFormula,suffix] of [
+  [false,"2","1","2",""],[true,"1","0",""," | slot"],[true,"2","0",""," | slot | 2"],
+  [true,"2","0","1d4"," | slot | 2 | 1d4"],[true,"2","1",""," | slot | 2 | 1d8"],
+  [true,"2","1","2"," | slot | 2 | 1d8 + 2"]
+ ]){
   const values=["Flame","2","8","3","fire","Flame Blade"];
   globalThis.Dialog=class {
    constructor(data){this.data=data;}
    render(){
     const value=values.shift();
-    if(!values.length) assert.match(this.data.content,/name=["']consumeSlot["']/);
-    this.data.buttons.next.callback([{querySelector:selector=>
-     selector.includes("consumeSlot")?{checked:paid}:{value}
-    }]);
+    const toggle=new EventTarget(), fields={hidden:true,disabled:true};
+    const form={querySelector:selector=>{
+     if(selector.includes("fieldset"))return fields;
+     if(selector.includes("consumeSlot"))return toggle;
+     if(selector.includes("minSlotLevel"))return {value:minSlotLevel};
+     if(selector.includes("upcastDice"))return {value:upcastDice};
+     if(selector.includes("upcastFormula"))return {value:upcastFormula};
+     return {value};
+    }};
+    if(!values.length){
+     for(const name of ["consumeSlot","minSlotLevel","upcastDice","upcastFormula"]) assert.ok(this.data.content.includes(name));
+     assert.match(this.data.content,/<fieldset\b(?=[^>]*\bhidden\b)(?=[^>]*\bdisabled\b)[^>]*>/);
+     this.data.render([form]);
+     for(const checked of [true,false,paid]){
+      toggle.checked=checked;
+      toggle.dispatchEvent(new Event("change"));
+      assert.equal(fields.hidden,!checked);
+      assert.equal(fields.disabled,!checked);
+     }
+    }
+    this.data.buttons.next.callback([form]);
     this.data.close();
    }
   };
-  assert.equal(await quickAdd({fire:{label:"Fire"}}),"Flame | 2d8 + 3 | fire | Flame Blade"+(paid?" | slot":""));
+  assert.equal(await quickAdd({fire:{label:"Fire"}},()=>true),"Flame | 2d8 + 3 | fire | Flame Blade"+suffix);
  }
+});
+
+test("the wizard rejects invalid paid scaling fields and omits them when payment is off",()=>{
+ const rider={label:"Flame",count:3,faces:8,type:"fire",aliases:"Flame",consumeSlot:true,minSlotLevel:2,upcastDice:1,upcastFormula:""};
+ const validate=formula=>!formula.includes("broken");
+ for(const invalid of [{minSlotLevel:0},{minSlotLevel:10},{minSlotLevel:2.5},{upcastDice:-1},{upcastDice:1.5},
+   {upcastFormula:"1d8 | 3"},{upcastFormula:"broken"}]){
+  assert.throws(()=>customRow({...rider,...invalid},{fire:{}},validate),undefined,JSON.stringify(invalid));
+ }
+ const free=customRow({...rider,consumeSlot:false,minSlotLevel:0,upcastFormula:"broken"},{fire:{}},validate);
+ assert.equal(free,"Flame | 3d8 | fire | Flame");
 });
 
 test("invalid later field cannot trap wizard after going back",async()=>{
